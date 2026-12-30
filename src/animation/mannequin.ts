@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
+import { FINGERS, KNUCKLES, digitGeometry, footGeometry, palmGeometry, skinned } from './flesh'
 import type { Angles, End, Posed, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
@@ -252,36 +253,37 @@ export function mannequin(scene: THREE.Scene, look: Look) {
   hair.rotation.x = -0.55
   for (const side of [-1, 1]) ball(materials.skin, [0.014, 0.026, 0.018], torso).position.set(side * 0.086, 0.682, 0)
 
-  const capsule = (radius: number, size: number, material: THREE.Material, parent: THREE.Object3D) =>
-    mesh(new THREE.CapsuleGeometry(radius, size, 4, 10), material, parent)
-
   // Hand frame: y along the fingers, z out of the back of the hand, origin at the wrist.
-  const hand = () => {
+  const hand = (side: number) => {
     const group = new THREE.Group()
     scene.add(group)
-    const palm = mesh(new RoundedBoxGeometry(0.078, 0.085, 0.028, 3, 0.013), materials.skin, group)
-    palm.position.y = 0.045
-    // Four fingers and a thumb, each a chain of capsules that can curl.
-    const digit = (parent: THREE.Object3D, lengths: number[], radius: number) =>
-      lengths.map((size) => {
-        const joint = new THREE.Group()
-        parent.add(joint)
-        capsule(radius, size, materials.skin, joint).position.y = size / 2
-        const tip = new THREE.Group()
-        tip.position.y = size
-        joint.add(tip)
-        parent = tip
+    mesh(palmGeometry(side), materials.skin, group)
+    // Four fingers and a thumb, each a skinned surface over a chain of joints that can curl.
+    const digit = (parent: THREE.Object3D, lengths: number[], radius: number) => {
+      let below = parent
+      const joints = lengths.map((_, i) => {
+        const joint = new THREE.Bone()
+        joint.position.y = i ? lengths[i - 1] : 0
+        below.add(joint)
+        below = joint
         return joint
       })
-    const fingers = [0.03, 0.035, 0.033, 0.026].map((size, i) => {
+      // The surface is shared between hands, so each keeps its own skin weights on a copy.
+      const starts = lengths.slice(0, -1).reduce<number[]>((all, size) => [...all, (all[all.length - 1] ?? 0) + size], [])
+      const skin = skinned(digitGeometry(lengths, radius).clone(), materials.skin, joints, starts, parent)
+      group.updateMatrixWorld(true)
+      skin.bind()
+      return joints
+    }
+    const fingers = FINGERS.map(({ x, size }) => {
       const root = new THREE.Group()
-      root.position.set(-0.029 + i * 0.0195, 0.086, 0)
+      root.position.set(x, KNUCKLES, 0)
       group.add(root)
-      return digit(root, [size, size * 0.75, size * 0.6], 0.0095)
+      return digit(root, [size, size * 0.75, size * 0.6], 0.0094)
     })
     const root = new THREE.Group()
     group.add(root)
-    const thumb = digit(root, [0.035, 0.028], 0.012)
+    const thumb = digit(root, [0.035, 0.028], 0.0125)
     return { group, fingers, root, thumb }
   }
 
@@ -289,22 +291,11 @@ export function mannequin(scene: THREE.Scene, look: Look) {
   const foot = (side: number) => {
     const group = new THREE.Group()
     scene.add(group)
-    ball(materials.skin, [0.036, 0.042, 0.036], group).position.set(0, -0.012, -0.018)
-    const arch = mesh(new RoundedBoxGeometry(0.078, 0.135, 0.042, 3, 0.02), materials.skin, group)
-    arch.position.set(0, 0.055, -0.028)
-    arch.rotation.x = -0.1
-    const ballOfFoot = mesh(new RoundedBoxGeometry(0.096, 0.055, 0.03, 3, 0.014), materials.skin, group)
-    ballOfFoot.position.set(0, 0.128, -0.038)
-    // Big toe on the inner side, then smaller and shorter towards the outside.
-    for (let i = 0; i < 5; i++) {
-      const radius = i === 0 ? 0.014 : 0.0105 - i * 0.0008
-      const toe = capsule(radius, i === 0 ? 0.026 : 0.022 - i * 0.002, materials.skin, group)
-      toe.position.set(side * (-0.033 + i * 0.018), 0.17 - i * 0.006, -0.04)
-    }
+    mesh(footGeometry(side), materials.skin, group)
     return group
   }
 
-  const extremities = (['l', 'r'] as const).map((s) => ({ s, hand: hand(), foot: foot(s === 'l' ? -1 : 1) }))
+  const extremities = (['l', 'r'] as const).map((s) => ({ s, hand: hand(s === 'r' ? -1 : 1), foot: foot(s === 'l' ? -1 : 1) }))
 
   return (solved: Joints, opponent: Joints, grips: GripChange, angles: Angles) => {
     const joints = { ...solved }
