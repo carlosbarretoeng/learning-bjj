@@ -80,7 +80,7 @@
   "editor": {
     "open": "Editar poses",
     "title": "Editor de poses",
-    "hint": "Arraste os pontos (azul claro: você; laranja: oponente). Arraste o fundo para girar a câmera. Solte uma mão sobre o punho ou cotovelo do outro para segurar.",
+    "hint": "Arraste os pontos (azul claro: você; laranja: oponente). Arraste o fundo para girar a câmera. Solte uma mão sobre o punho ou cotovelo do outro para segurar. Arraste um ombro para torcer e inclinar o tronco; para girar o braço no ombro, arraste o cotovelo.",
     "step": "Fase",
     "turn": "Girar tronco",
     "undo": "Desfazer",
@@ -107,6 +107,27 @@
       "belowMat": "abaixo do tatame"
     },
     "save": "Salvar",
-    "saved": "Salvo ✓"
+    "saved": "Salvo ✓",
+    "wrist": {
+      "twistLess": "Girar o punho para um lado",
+      "twistMore": "Girar o punho para o outro",
+      "flexLess": "Dobrar para o dorso",
+      "flexMore": "Dobrar para a palma"
+    },
+    "adjust": "Girar (⟲ ⟳) e dobrar (↑ ↓)",
+    "end": {
+      "l": "Punho esquerdo",
+      "r": "Punho direito",
+      "lFoot": "Tornozelo esquerdo",
+      "rFoot": "Tornozelo direito"
+    },
+    "ankle": {
+      "twistLess": "Virar o pé para um lado",
+      "twistMore": "Virar o pé para o outro",
+      "flexLess": "Puxar os dedos",
+      "flexMore": "Apontar os dedos"
+    },
+    "footAlive": "Pé vivo",
+    "footDead": "Pé morto"
   }
 }

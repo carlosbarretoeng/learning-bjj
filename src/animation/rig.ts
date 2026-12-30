@@ -30,7 +30,21 @@ export interface Pose {
   rElbow: Vec
   lKnee: Vec
   rKnee: Vec
+  /** Hand rotation about the forearm and bend at the wrist, in degrees. */
+  lTwist?: number
+  rTwist?: number
+  lFlex?: number
+  rFlex?: number
+  /** The same for the feet: toes in or out, and pointed or pulled up. */
+  lFootTwist?: number
+  rFootTwist?: number
+  lFootFlex?: number
+  rFootFlex?: number
 }
+
+export type End = `${Side}${'' | 'Foot'}`
+
+export type Angles = Record<End, { twist: number; flex: number }>
 
 export const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 export const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -119,5 +133,14 @@ export function sample(frames: Frame[], time: number) {
     r: typeof pose.rHand === 'string' ? pose.rHand : undefined,
   })
   const near = frames[t < 0.5 ? i : i + 1]
-  return { you, opponent, grips: { you: held(near.you), opponent: held(near.opponent) } }
+  const angles = (who: keyof Frame) => {
+    const at = (key: `${End}${'Twist' | 'Flex'}`) => {
+      const from = frames[i][who][key] ?? 0
+      return from + ((frames[i + 1][who][key] ?? 0) - from) * t
+    }
+    return Object.fromEntries(
+      (['l', 'r', 'lFoot', 'rFoot'] as const).map((end) => [end, { twist: at(`${end}Twist`), flex: at(`${end}Flex`) }]),
+    ) as Angles
+  }
+  return { you, opponent, angles: { you: angles('you'), opponent: angles('opponent') }, grips: { you: held(near.you), opponent: held(near.opponent) } }
 }

@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Issue, Who } from './editor'
+import type { End } from './rig'
 
 interface Props {
   step: number
@@ -13,6 +15,8 @@ interface Props {
   onStep: (step: number) => void
   onSelect: (who: Who) => void
   onTurn: (degrees: number) => void
+  onAdjust: (end: End, kind: 'twist' | 'flex', degrees: number) => void
+  onFoot: (end: End, alive: boolean) => void
   onUndo: () => void
   onReset: () => void
   onExport: () => void
@@ -21,6 +25,8 @@ interface Props {
 
 export function EditorPanel(props: Props) {
   const { t } = useTranslation()
+  const [end, setEnd] = useState<End>('l')
+  const joint = end.endsWith('Foot') ? 'ankle' : 'wrist'
   return (
     <>
       <h2>{t('editor.title')}</h2>
@@ -40,6 +46,26 @@ export function EditorPanel(props: Props) {
         <button className="secondary" onClick={() => props.onTurn(-10)}>⟲ {t('editor.turn')}</button>
         <button className="secondary" onClick={() => props.onTurn(10)}>⟳ {t('editor.turn')}</button>
       </div>
+      <label>
+        {t('editor.adjust')}
+        <select value={end} onChange={(e) => setEnd(e.target.value as End)}>
+          {(['l', 'r', 'lFoot', 'rFoot'] as const).map((e) => <option key={e} value={e}>{t(`editor.end.${e}`)}</option>)}
+        </select>
+      </label>
+      <div className="angles">
+        {([['twist', -15, '⟲'], ['twist', 15, '⟳'], ['flex', -15, '↑'], ['flex', 15, '↓']] as const).map(([kind, degrees, icon]) => {
+          const label = t(`editor.${joint}.${kind}${degrees > 0 ? 'More' : 'Less'}`)
+          return (
+            <button key={icon} className="secondary" title={label} aria-label={label} onClick={() => props.onAdjust(end, kind, degrees)}>{icon}</button>
+          )
+        })}
+      </div>
+      {joint === 'ankle' && (
+        <div className="row">
+          <button className="secondary" onClick={() => props.onFoot(end, true)}>{t('editor.footAlive')}</button>
+          <button className="secondary" onClick={() => props.onFoot(end, false)}>{t('editor.footDead')}</button>
+        </div>
+      )}
       <div className="steps" role="status">
         <strong>{props.issues.length ? t('editor.problems') : t('editor.ok')}</strong>
         {props.issues.map((issue) => (

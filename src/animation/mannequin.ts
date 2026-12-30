@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
-import type { Grips, Joint, Joints } from './rig'
+import type { Angles, Grips, Joint, Joints } from './rig'
 
 export interface Look {
   shirt: number
@@ -154,7 +154,7 @@ export function mannequin(scene: THREE.Scene, look: Look) {
 
   const extremities = (['l', 'r'] as const).map((s) => ({ s, hand: hand(), foot: foot(s === 'l' ? -1 : 1) }))
 
-  return (solved: Joints, opponent: Joints, grips: Grips) => {
+  return (solved: Joints, opponent: Joints, grips: Grips, angles: Angles) => {
     const joints = { ...solved }
     const at = (name: Joint) => vec(joints, name)
 
@@ -193,6 +193,10 @@ export function mannequin(scene: THREE.Scene, look: Look) {
         aim(hand.group, forearm, Math.abs(forearm.y) > 0.9 ? front : UP)
         hand.group.position.copy(wrist)
       }
+      // Adjustments from the pose editor; mirrored so the same button does the same on both hands.
+      const mirror = s === 'l' ? -1 : 1
+      hand.group.rotateY(mirror * THREE.MathUtils.degToRad(angles[s].twist))
+      hand.group.rotateX(-THREE.MathUtils.degToRad(angles[s].flex))
       // Holding hands close around the limb; free hands stay relaxed.
       const bends = held ? [0.75, 0.85, 0.7] : [0.2, 0.3, 0.25]
       for (const finger of hand.fingers) finger.forEach((joint, i) => (joint.rotation.x = -bends[i]))
@@ -220,6 +224,8 @@ export function mannequin(scene: THREE.Scene, look: Look) {
       const { toes, top } = footAxes(joints, s)
       foot.position.copy(at(`${s}Ankle`))
       aim(foot, new THREE.Vector3(...toes), new THREE.Vector3(...top))
+      foot.rotateZ((s === 'l' ? -1 : 1) * THREE.MathUtils.degToRad(angles[`${s}Foot`].twist))
+      foot.rotateX(-THREE.MathUtils.degToRad(angles[`${s}Foot`].flex))
     }
   }
 }

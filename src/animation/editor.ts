@@ -1,10 +1,10 @@
 /** Pure logic behind the pose editor: dragging joints, warnings and saved poses. */
 import { armAngles, armInTorso, legAngles, LEG_LIMITS, LIMITS } from './anatomy'
-import { add, length, sample, scale, sub, type Frame, type Joint, type Joints, type Pose, type Side, type Vec } from './rig'
+import { add, LENGTHS, length, sample, scale, sub, type End, type Frame, type Joint, type Joints, type Pose, type Side, type Vec } from './rig'
 
 export type Who = keyof Frame
 export const HANDLES = [
-  'lWrist', 'rWrist', 'lElbow', 'rElbow', 'lAnkle', 'rAnkle', 'lKnee', 'rKnee', 'pelvis', 'chest',
+  'lShoulder', 'rShoulder', 'lWrist', 'rWrist', 'lElbow', 'rElbow', 'lAnkle', 'rAnkle', 'lKnee', 'rKnee', 'pelvis', 'chest',
 ] as const satisfies readonly Joint[]
 export type Handle = (typeof HANDLES)[number]
 
@@ -16,6 +16,7 @@ export function drag(pose: Pose, handle: Handle, point: Vec, joints: Joints, oth
   const side = handle[0] as Side
   if (handle === 'pelvis') return { ...pose, pelvis: round(point) }
   if (handle === 'chest') return { ...pose, spine: round(sub(point, pose.pelvis)) }
+  if (handle.endsWith('Shoulder')) return dragShoulder(pose, side, point)
   if (handle.endsWith('Ankle')) return { ...pose, [`${side}Foot`]: round(point) }
   if (handle.endsWith('Wrist')) {
     const grip = (['lWrist', 'rWrist', 'lElbow', 'rElbow'] as const).find((j) => length(sub(other[j], point)) < SNAP)
@@ -25,6 +26,34 @@ export function drag(pose: Pose, handle: Handle, point: Vec, joints: Joints, oth
   const root = joints[handle.endsWith('Elbow') ? (`${side}Shoulder` as Joint) : `${side}Hip` as Joint]
   const end = joints[handle.endsWith('Elbow') ? (`${side}Wrist` as Joint) : `${side}Ankle` as Joint]
   return { ...pose, [handle]: round(sub(point, scale(add(root, end), 0.5))) }
+}
+
+const unit = (v: Vec) => scale(v, 1 / (length(v) || 1))
+const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+/** Twists and leans the trunk so that a shoulder follows the pointer; the hips stay put. */
+function dragShoulder(pose: Pose, side: Side, point: Vec): Pose {
+  const sign = side === 'l' ? -1 : 1
+  const spine = unit(pose.spine)
+  const chest = add(pose.pelvis, scale(spine, LENGTHS.spine))
+  const reach = scale(sub(point, chest), sign)
+  const flat = sub(reach, scale(spine, reach[0] * spine[0] + reach[1] * spine[1] + reach[2] * spine[2]))
+  const right = length(flat) < 0.02 ? unit(cross(pose.front, spine)) : unit(flat)
+  const leaned = unit(sub(sub(point, scale(right, sign * LENGTHS.shoulder)), pose.pelvis))
+  return { ...pose, spine: round(leaned), front: round(unit(cross(leaned, right))) }
+}
+
+export const RANGE = { wrist: { twist: 90, flex: 70 }, ankle: { twist: 45, flex: 50 } }
+
+export function adjust(pose: Pose, end: End, kind: 'twist' | 'flex', degrees: number): Pose {
+  const key = `${end}${kind === 'twist' ? 'Twist' : 'Flex'}` as const
+  const limit = RANGE[end.endsWith('Foot') ? 'ankle' : 'wrist'][kind]
+  return { ...pose, [key]: Math.min(Math.max((pose[key] ?? 0) + degrees, -limit), limit) }
+}
+
+/** A live foot pulls the toes towards the shin; a dead one lets the instep stretch out. */
+export function setFoot(pose: Pose, end: End, alive: boolean): Pose {
+  return { ...pose, [`${end}Flex`]: alive ? -30 : 40 }
 }
 
 /** Turns a fighter around their own spine (rolling onto one side). */
@@ -79,6 +108,10 @@ const isVec = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) 
 const isPose = (p: unknown) =>
   typeof p === 'object' && p !== null &&
   ['pelvis', 'spine', 'front', 'lFoot', 'rFoot', 'lElbow', 'rElbow', 'lKnee', 'rKnee'].every((k) => isVec((p as Record<string, unknown>)[k])) &&
+  ['lTwist', 'rTwist', 'lFlex', 'rFlex', 'lFootTwist', 'rFootTwist', 'lFootFlex', 'rFootFlex'].every((k) => {
+    const angle = (p as Record<string, unknown>)[k]
+    return angle === undefined || Number.isFinite(angle)
+  }) &&
   ['lHand', 'rHand'].every((k) => {
     const hand = (p as Record<string, unknown>)[k]
     return isVec(hand) || (HANDLES as readonly unknown[]).includes(hand)

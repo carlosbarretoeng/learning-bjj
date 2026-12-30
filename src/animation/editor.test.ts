@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { drag, issues, loadFrames, saveFrames, turn } from './editor'
-import { length, sample, solve, sub, type Frame } from './rig'
+import { drag, issues, loadFrames, adjust, saveFrames, turn } from './editor'
+import { length, sample, solve, sub, type Frame, type Vec } from './rig'
 import { upa } from './upa'
 
 const start = sample(upa, 0)
@@ -42,5 +42,21 @@ describe('saved poses', () => {
     expect(loadFrames(upa, { getItem: () => saved })).toEqual(upa)
     expect(loadFrames(upa, { getItem: () => '[{"you":{}}]' })).toBe(upa)
     expect(loadFrames(upa, { getItem: () => '{oops' })).toBe(upa)
+  })
+})
+
+describe('shoulders and wrists', () => {
+  it('moves the shoulder towards where it was dragged', () => {
+    const { you, opponent } = start
+    const target: Vec = [you.lShoulder[0], you.lShoulder[1] + 0.15, you.lShoulder[2]]
+    const moved = solve({ ...drag(upa[0].you, 'lShoulder', target, you, opponent), lHand: [0, 0, 0], rHand: [0, 0, 0] })
+    expect(length(sub(moved.lShoulder, target))).toBeLessThan(length(sub(you.lShoulder, target)))
+  })
+
+  it('stops the wrist at its range and interpolates it between steps', () => {
+    const bent = adjust(upa[0].you, 'l', 'flex', 500)
+    expect(bent.lFlex).toBe(70)
+    expect(adjust(bent, 'rFoot', 'flex', 500).rFootFlex).toBe(50)
+    expect(sample([{ ...upa[0], you: bent }, ...upa.slice(1)], 0.5).angles.you.l.flex).toBe(35)
   })
 })
