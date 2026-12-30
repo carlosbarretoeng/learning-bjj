@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { Issue, Who } from './editor'
+import type { Caption, Issue, Who } from './editor'
 import type { End } from './rig'
 
 interface Props {
@@ -8,6 +8,15 @@ interface Props {
   steps: { title: string }[]
   frames: { step: number; tween: boolean }[]
   onInsert: () => void
+  onAddPhase: () => void
+  canRemove: boolean
+  /** The text of the step being edited; in-between frames have none. */
+  caption?: Caption
+  onCaption: (patch: Partial<Caption>) => void
+  flow: boolean
+  onFlow: (flow: boolean) => void
+  /** Nothing is saved yet, so resetting throws the technique away. */
+  discards: boolean
   onInherit: () => void
   looping: boolean
   speed: number
@@ -66,15 +75,34 @@ export function EditorPanel(props: Props) {
           ))}
         </select>
       </label>
+      {props.caption && (
+        <>
+          <label>
+            {t('editor.phaseTitle')}
+            <input value={props.caption.title} maxLength={80} onChange={(e) => props.onCaption({ title: e.target.value })} />
+          </label>
+          <label>
+            {t('editor.phaseDetail')}
+            <textarea rows={3} value={props.caption.detail} maxLength={400} onChange={(e) => props.onCaption({ detail: e.target.value })} />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={props.flow} onChange={(e) => props.onFlow(e.target.checked)} />
+            {t('editor.flow')}
+          </label>
+        </>
+      )}
       <button className="secondary" disabled={props.step === 0} onClick={props.onInherit}>{t('editor.inherit')}</button>
       <button disabled={props.step >= props.frames.length - 1} onClick={props.onLoop}>{t('editor.loop')}</button>
       <div className="row">
         <button className="secondary" disabled={props.step >= props.frames.length - 1} onClick={props.onInsert}>{t('editor.insert')}</button>
-        <button className="secondary" disabled={!props.frames[props.step]?.tween} onClick={props.onRemove}>{t('editor.remove')}</button>
+        <button className="secondary" disabled={!props.canRemove} onClick={props.onRemove}>{t('editor.remove')}</button>
+      </div>
+      <div className="row">
+        <button className="secondary" onClick={props.onAddPhase}>{t('editor.addPhase')}</button>
       </div>
       <div className="row">
         {(['you', 'opponent'] as const).map((who) => (
-          <button key={who} className={props.selected === who ? '' : 'secondary'} aria-pressed={props.selected === who} onClick={() => props.onSelect(who)}>{t(`upa.${who}`)}</button>
+          <button key={who} className={props.selected === who ? '' : 'secondary'} aria-pressed={props.selected === who} onClick={() => props.onSelect(who)}>{t(`viewer.${who}`)}</button>
         ))}
       </div>
       <div className="row">
@@ -113,7 +141,7 @@ export function EditorPanel(props: Props) {
         <strong>{props.issues.length ? t('editor.problems') : t('editor.ok')}</strong>
         {props.issues.map((issue) => (
           <span key={`${issue.who}${issue.part}${issue.problem}`}>
-            {t(`upa.${issue.who}`)}, {t(`editor.part.${issue.part}`)}: {t(`editor.problem.${issue.problem}`)}
+            {t(`viewer.${issue.who}`)}, {t(`editor.part.${issue.part}`)}: {t(`editor.problem.${issue.problem}`)}
           </span>
         ))}
       </div>
@@ -122,7 +150,7 @@ export function EditorPanel(props: Props) {
         <button onClick={props.onSave}>{t(props.saved ? 'editor.saved' : 'editor.save')}</button>
         <div className="row">
           <button className="secondary" disabled={!props.canUndo} onClick={props.onUndo}>{t('editor.undo')}</button>
-          <button className="secondary" onClick={props.onReset}>{t('editor.reset')}</button>
+          <button className="secondary" onClick={props.onReset}>{t(props.discards ? 'editor.discard' : 'editor.reset')}</button>
         </div>
         <button className="secondary" onClick={props.onExport}>{t('editor.export')}</button>
         <button className="secondary" onClick={props.onDone}>{t('editor.done')}</button>

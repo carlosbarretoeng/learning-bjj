@@ -1,6 +1,6 @@
 /** Pure logic behind the pose editor: dragging joints, warnings and saved poses. */
 import { armAngles, armInTorso, legAngles, LEG_LIMITS, LIMITS } from './anatomy'
-import { add, LENGTHS, length, sample, scale, sub, type End, type Fighter, type Frame, type Joint, type Joints, type Pose, type Side, type Vec } from './rig'
+import { add, frameOf, inherit, LENGTHS, length, sample, scale, stepOf, sub, type End, type Fighter, type Frame, type Joint, type Joints, type Pose, type Side, type Vec } from './rig'
 
 export type Who = Fighter
 export const HANDLES = [
@@ -135,7 +135,17 @@ export function issues(frames: Frame[], step: number): Issue[] {
   })
 }
 
-const KEY = 'learning-bjj:poses:upa'
+export interface Caption {
+  title: string
+  detail: string
+}
+
+/** Everything the editor makes: the poses, and what each captioned step says in each language. */
+export interface Technique {
+  captions: { 'pt-BR': Caption[] }
+  frames: Frame[]
+}
+
 const isVec = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n))
 const isPose = (p: unknown) =>
   typeof p === 'object' && p !== null &&
@@ -149,25 +159,78 @@ const isPose = (p: unknown) =>
     return isVec(hand) || (HANDLES as readonly unknown[]).includes(hand)
   })
 
-/** `count` is the number of captioned steps; in-between frames may be added around them. */
-export const validFrames = (data: unknown, count: number): data is Frame[] =>
-  Array.isArray(data) && data.filter((f) => !f?.tween).length === count && !data[0]?.tween && !data[data.length - 1]?.tween && data.every((f) => isPose(f?.you) && isPose(f?.opponent))
+export function validTechnique(data: unknown): data is Technique {
+  const { captions, frames } = (data ?? {}) as Partial<Technique>
+  const texts = captions?.['pt-BR']
+  return (
+    Array.isArray(frames) && Array.isArray(texts) && frames.length > 1 &&
+    frames.filter((f) => !f?.tween).length === texts.length && !frames[0]?.tween && !frames[frames.length - 1]?.tween &&
+    frames.every((f) => isPose(f?.you) && isPose(f?.opponent)) &&
+    texts.every((c) => typeof c?.title === 'string' && typeof c?.detail === 'string')
+  )
+}
 
-/** Same layout as the checked-in file: one fighter per line, so diffs stay readable. */
-export const formatFrames = (frames: Frame[]) =>
-  `[\n${frames.map((f) => `  {${f.tween ? '"tween":true,\n   ' : ''}"you":${JSON.stringify(f.you)},\n   "opponent":${JSON.stringify(f.opponent)}}`).join(',\n')}\n]\n`
+/** Same layout as the checked-in files: one caption or fighter per line, so diffs stay readable. */
+export const formatTechnique = ({ captions, frames }: Technique) => {
+  const texts = captions['pt-BR'].map((c) => `  ${JSON.stringify(c)}`)
+  const poses = frames.map(
+    (f) => `  {${f.tween ? '"tween":true,\n   ' : ''}${f.flow ? '"flow":true,\n   ' : ''}"you":${JSON.stringify(f.you)},\n   "opponent":${JSON.stringify(f.opponent)}}`,
+  )
+  return `{\n"captions": {"pt-BR": [\n${texts.join(',\n')}\n]},\n"frames": [\n${poses.join(',\n')}\n]\n}\n`
+}
 
-/** Saved poses, or the built-in ones when there are none or they no longer fit. */
-export function loadFrames(fallback: Frame[], storage: Pick<Storage, 'getItem'> = localStorage): Frame[] {
-  try {
-    const data: unknown = JSON.parse(storage.getItem(KEY) ?? 'null')
-    return validFrames(data, fallback.filter((f) => !f.tween).length) ? data : fallback
-  } catch {
-    return fallback
+/** A two-step technique that stays on one position, ready to be moved. */
+export function newTechnique(from: Frame, title: string): Technique {
+  return {
+    captions: { 'pt-BR': [{ title, detail: '' }, { title, detail: '' }] },
+    frames: [inherit(from), inherit(from)],
   }
 }
 
-export function saveFrames(frames: Frame[] | null, storage: Pick<Storage, 'setItem' | 'removeItem'> = localStorage) {
-  if (frames) storage.setItem(KEY, JSON.stringify(frames))
-  else storage.removeItem(KEY)
+/** Adds a captioned step after the one the frame at `index` is, or leads to. */
+export function addPhase({ captions, frames }: Technique, index: number, title: string): { technique: Technique; index: number } {
+  const step = stepOf(frames, index)
+  const end = frameOf(frames, step)
+  const next = [...frames]
+  next.splice(end + 1, 0, inherit(frames[end]))
+  const texts = [...captions['pt-BR']]
+  texts.splice(step + 1, 0, { title, detail: '' })
+  return { technique: { captions: { 'pt-BR': texts }, frames: next }, index: end + 1 }
+}
+
+/** Whether a frame may go: any in-between one, or a step while more than two remain. */
+export const removable = ({ captions, frames }: Technique, index: number) => Boolean(frames[index]?.tween) || captions['pt-BR'].length > 2
+
+export function removeFrame(technique: Technique, index: number): Technique {
+  const { captions, frames } = technique
+  if (!removable(technique, index)) return technique
+  const texts = frames[index].tween ? captions['pt-BR'] : captions['pt-BR'].filter((_, i) => i !== stepOf(frames, index))
+  const next = frames.filter((_, i) => i !== index)
+  // The movement starts and ends on a captioned step.
+  while (next[0].tween) next.shift()
+  while (next[next.length - 1].tween) next.pop()
+  return { captions: { 'pt-BR': texts }, frames: next }
+}
+
+const key = (id: string) => `learning-bjj:poses:${id}`
+
+/** The draft kept in the browser, or the saved technique when there is none or it is broken. */
+export function loadDraft(id: string, saved?: Technique, storage: Pick<Storage, 'getItem'> = localStorage): Technique | undefined {
+  try {
+    let data: unknown = JSON.parse(storage.getItem(key(id)) ?? 'null')
+    // Drafts from before captions were editable hold only the frames.
+    if (Array.isArray(data) && saved) {
+      const flowing = new Set(saved.frames.flatMap((f, i) => (f.flow ? [stepOf(saved.frames, i)] : [])))
+      const old = data as Frame[]
+      data = { captions: saved.captions, frames: old.map((f, i) => (!f.tween && flowing.has(stepOf(old, i)) ? { ...f, flow: true } : f)) }
+    }
+    return validTechnique(data) ? data : saved
+  } catch {
+    return saved
+  }
+}
+
+export function saveDraft(id: string, technique: Technique | null, storage: Pick<Storage, 'setItem' | 'removeItem'> = localStorage) {
+  if (technique) storage.setItem(key(id), JSON.stringify(technique))
+  else storage.removeItem(key(id))
 }

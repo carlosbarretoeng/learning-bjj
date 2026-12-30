@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drag, issues, loadFrames, adjust, rotate, formatFrames, validFrames, saveFrames, turn } from './editor'
+import { drag, issues, adjust, rotate, turn, addPhase, removeFrame, newTechnique, formatTechnique, validTechnique, loadDraft, saveDraft } from './editor'
 import { frameOf, inherit, stepOf, length, sample, solve, sub, type Frame, type Vec } from './rig'
 import { upa as recorded } from './upa'
 
@@ -39,12 +39,13 @@ describe('issues', () => {
 })
 
 describe('saved poses', () => {
-  it('round-trips and ignores broken data', () => {
-    let saved = ''
-    saveFrames(upa, { setItem: (_, v) => void (saved = v), removeItem: () => {} })
-    expect(loadFrames(upa, { getItem: () => saved })).toEqual(upa)
-    expect(loadFrames(upa, { getItem: () => '[{"you":{}}]' })).toBe(upa)
-    expect(loadFrames(upa, { getItem: () => '{oops' })).toBe(upa)
+  it('keeps a draft, and ignores a broken one', () => {
+    const technique = newTechnique(upa[0], 'Montada')
+    let stored = ''
+    saveDraft('armbar', technique, { setItem: (_, v) => void (stored = v), removeItem: () => {} })
+    expect(loadDraft('armbar', undefined, { getItem: () => stored })).toEqual(technique)
+    expect(loadDraft('armbar', technique, { getItem: () => '{"frames":[]}' })).toBe(technique)
+    expect(loadDraft('armbar', undefined, { getItem: () => '{oops' })).toBeUndefined()
   })
 })
 
@@ -91,7 +92,31 @@ describe('in-between frames', () => {
   })
 
   it('survives saving and loading', () => {
-    expect(validFrames(JSON.parse(formatFrames(withTween)), upa.length)).toBe(true)
-    expect(JSON.parse(formatFrames(withTween))[1].tween).toBe(true)
+    const technique = { captions: { 'pt-BR': upa.map(() => ({ title: 'a', detail: '' })) }, frames: withTween }
+    const written = JSON.parse(formatTechnique(technique))
+    expect(validTechnique(written)).toBe(true)
+    expect(written.frames[1].tween).toBe(true)
+  })
+})
+
+describe('phases', () => {
+  const start = newTechnique(upa[0], 'Montada')
+
+  it('adds and removes steps together with their captions', () => {
+    const { technique, index } = addPhase(start, 0, 'Nova')
+    expect(index).toBe(1)
+    expect(technique.captions['pt-BR'].map((c) => c.title)).toEqual(['Montada', 'Nova', 'Montada'])
+    expect(validTechnique(technique)).toBe(true)
+    expect(removeFrame(technique, 1)).toEqual(start)
+    expect(removeFrame(start, 0)).toBe(start)
+  })
+
+  it('never leaves an in-between frame at either end', () => {
+    const { technique } = addPhase(start, 1, 'Fim')
+    const frames = [...technique.frames]
+    frames.splice(2, 0, { ...inherit(upa[0]), tween: true })
+    const cut = removeFrame({ ...technique, frames }, 3)
+    expect(cut.frames).toHaveLength(2)
+    expect(validTechnique(cut)).toBe(true)
   })
 })

@@ -10,9 +10,6 @@ export const CATALOG = {
 export type Category = keyof typeof CATALOG
 export type TechniqueId = (typeof CATALOG)[Category][number]
 
-/** Techniques that already have a 3D animation. */
-export const ANIMATED: ReadonlySet<TechniqueId> = new Set(['upa'])
-
 const normalize = (text: string) =>
   text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim()
 

@@ -41,3 +41,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 .opponent { color: #b9b4a6; }
 
 .angles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+
+.panel input:not([type]), .panel textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.panel textarea { resize: vertical; }
+.panel label.check { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; }
+.panel label.check { justify-content: flex-start; }
+.panel label.check input { width: auto; flex: none; margin: 0; }

@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { drag, issues, loadFrames, saveFrames, adjust, flipGrip, rotate, setFoot, turn, type Who } from './editor'
+import { drag, formatTechnique, issues, loadDraft, saveDraft, addPhase, removable, removeFrame, adjust, flipGrip, rotate, setFoot, turn, type Technique, type Who } from './editor'
 import { EditorPanel } from './EditorPanel'
 import { jointHandles } from './handles'
 import { dojo } from './dojo'
 import { mannequin } from './mannequin'
-import { flows, frameOf, sample, inherit, stepOf, type Frame } from './rig'
-import { upa } from './upa'
+import { flows, frameOf, sample, inherit, stepOf, type Frame, type Pose } from './rig'
+import { TECHNIQUES } from './techniques'
+import type { TechniqueId } from '../catalog/catalog'
 
 /** Time one segment takes: a step's time is shared by the frames that lead to it. */
 function duration(frames: Frame[], time: number) {
@@ -19,23 +20,29 @@ function duration(frames: Frame[], time: number) {
 const STEP = 1.6
 const HOLD = 0.35
 
-export default function UpaViewer({ onClose }: { onClose: () => void }) {
+export default function TechniqueViewer({ id, onClose }: { id: TechniqueId; onClose: () => void }) {
   const { t } = useTranslation()
   const host = useRef<HTMLDivElement>(null)
   const clock = useRef<{ time: number; playing: boolean; speed: number; hold: number; loop: number | null }>({ time: 0, playing: true, speed: 0.5, hold: HOLD, loop: null })
   const [ui, setUi] = useState<{ time: number; playing: boolean; speed: number; loop: number | null }>({ time: 0, playing: true, speed: 0.5, loop: null })
   const [failed, setFailed] = useState(false)
   const current = useRef<HTMLButtonElement>(null)
-  const [frames, setFrames] = useState(() => loadFrames(upa))
-  const [editing, setEditing] = useState(false)
+  // What the project has saved, if anything; App only opens the viewer when this or a draft exists.
+  const [original, setOriginal] = useState(() => TECHNIQUES[id])
+  const [technique, setTechnique] = useState(() => loadDraft(id, TECHNIQUES[id])!)
+  const { frames } = technique
+  // A technique being created opens straight in the editor.
+  const [editing, setEditing] = useState(() => !TECHNIQUES[id])
+  const discarded = useRef(false)
   const [selected, setSelected] = useState<Who>('you')
   const [rotating, setRotating] = useState(false)
-  const [history, setHistory] = useState<typeof frames[]>([])
+  const [history, setHistory] = useState<Technique[]>([])
   const [saveFailed, setSaveFailed] = useState(false)
-  const [saved, setSaved] = useState<typeof frames | null>(null)
+  const [saved, setSaved] = useState<Technique | null>(null)
   // The render loop and pointer handlers read the latest values from here.
-  const live = useRef({ frames, editing, rotating, dirty: true })
+  const live = useRef({ technique, frames, editing, rotating, dirty: true })
   live.current.rotating = rotating
+  live.current.technique = technique
   live.current.frames = frames
   live.current.editing = editing
 
@@ -85,16 +92,17 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
     resize.observe(element)
 
     let grabbed = live.current.frames
-    const put = (next: typeof frames) => {
+    const put = (next: Frame[]) => {
       live.current.frames = next
+      live.current.technique = { ...live.current.technique, frames: next }
       live.current.dirty = true
-      setFrames(next)
+      setTechnique(live.current.technique)
     }
     const handles = jointHandles(scene, camera, renderer.domElement, controls, {
       start: (who) => {
         setSelected(who)
         grabbed = live.current.frames
-        setHistory((h) => [...h.slice(-49), live.current.frames])
+        setHistory((h) => [...h.slice(-49), live.current.technique])
       },
       move: (who, handle, point) => {
         const step = Math.round(clock.current.time)
@@ -167,7 +175,7 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
   // While moving towards a step, its caption is already on screen.
   const step = stepOf(frames, Math.ceil(ui.time))
   const end = frames.length - 1
-  const captions = t('upa.steps', { returnObjects: true }) as { title: string; detail: string }[]
+  const captions = technique.captions['pt-BR']
 
   // Keep the current step visible when the list is taller than the panel.
   useEffect(() => {
@@ -182,44 +190,68 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
 
   // A draft survives reloads until it is saved for good.
   useEffect(() => {
+    if (discarded.current) return
     try {
-      saveFrames(frames === upa ? null : frames)
+      saveDraft(id, technique === original ? null : technique)
     } catch {
       setSaveFailed(true)
     }
-  }, [frames])
+  }, [id, technique, original])
 
   async function save() {
     try {
       if (import.meta.env.DEV) {
-        const reply = await fetch('/__poses/upa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(frames) })
+        const reply = await fetch(`/__poses/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(technique) })
         if (!reply.ok) throw new Error(String(reply.status))
         // The project file is now the source; a leftover draft would hide later changes to it.
-        saveFrames(null)
-      } else saveFrames(frames)
-      setSaved(frames)
+        TECHNIQUES[id] = technique
+        setOriginal(technique)
+        saveDraft(id, null)
+      } else saveDraft(id, technique)
+      setSaved(technique)
       setSaveFailed(false)
     } catch {
       setSaveFailed(true)
     }
   }
 
-  function change(next: typeof frames) {
-    setHistory((h) => [...h.slice(-49), frames])
-    setFrames(next)
+  function change(next: Technique) {
+    setHistory((h) => [...h.slice(-49), technique])
+    setTechnique(next)
+  }
+  const changeFrames = (next: Frame[]) => change({ ...technique, frames: next })
+  const editedFrame = () => Math.round(clock.current.time)
+  const edit = (apply: (pose: Pose) => Pose) => changeFrames(frames.map((f, i) => (i === editedFrame() ? { ...f, [selected]: apply(f[selected]) } : f)))
+
+  function reset() {
+    if (original) {
+      if (window.confirm(t('editor.confirmReset'))) {
+        change(original)
+        goTo(Math.min(editedFrame(), original.frames.length - 1))
+      }
+    } else if (window.confirm(t('editor.confirmDiscard'))) {
+      discarded.current = true
+      saveDraft(id, null)
+      onClose()
+    }
   }
 
   function download() {
     const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(frames, null, 1)], { type: 'application/json' }))
-    link.download = 'upa.json'
+    link.href = URL.createObjectURL(new Blob([formatTechnique(technique)], { type: 'application/json' }))
+    link.download = `${id}.json`
     link.click()
     URL.revokeObjectURL(link.href)
   }
 
+  // Undo or removal may leave the clock past the end.
+  useEffect(() => {
+    if (clock.current.time > end) update({ time: end, loop: null })
+  }, [end])
+
   return (
     <section className="viewer">
-      {failed ? <p role="alert" className="stage">{t('upa.noWebgl')}</p> : <div ref={host} className="stage" />}
+      {failed ? <p role="alert" className="stage">{t('viewer.noWebgl')}</p> : <div ref={host} className="stage" />}
       <aside className="panel">
         {editing ? (
           <EditorPanel
@@ -236,22 +268,35 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
             frames={frames.map((f, i) => ({ step: stepOf(frames, i), tween: Boolean(f.tween) }))}
             steps={captions}
             onInsert={() => {
-              const i = Math.round(ui.time)
+              const i = editedFrame()
               const next = [...frames]
               // The new frame now holds the path, so the automatic hip arc goes.
               next[i] = { ...next[i], you: { ...next[i].you, arc: undefined }, opponent: { ...next[i].opponent, arc: undefined } }
               next.splice(i + 1, 0, { ...inherit(frames[i]), tween: true })
-              change(next)
+              changeFrames(next)
               goTo(i + 1)
             }}
+            onAddPhase={() => {
+              const added = addPhase(technique, editedFrame(), t('editor.newPhase'))
+              change(added.technique)
+              goTo(added.index)
+            }}
             onInherit={() => {
-              const i = Math.round(ui.time)
-              change(frames.map((f, index) => (index === i ? { ...f, ...inherit(frames[i - 1]) } : f)))
+              const i = editedFrame()
+              changeFrames(frames.map((f, index) => (index === i ? { ...f, ...inherit(frames[i - 1]) } : f)))
             }}
             onRemove={() => {
-              const i = Math.round(ui.time)
-              change(frames.filter((_, index) => index !== i))
-              goTo(i - 1)
+              const i = editedFrame()
+              change(removeFrame(technique, i))
+              goTo(Math.max(i - 1, 0))
+            }}
+            canRemove={removable(technique, Math.round(ui.time))}
+            flow={Boolean(frames[Math.round(ui.time)]?.flow)}
+            caption={frames[Math.round(ui.time)]?.tween ? undefined : captions[stepOf(frames, Math.round(ui.time))]}
+            onFlow={(flow) => changeFrames(frames.map((f, i) => (i === editedFrame() ? { ...f, flow: flow || undefined } : f)))}
+            onCaption={(patch) => {
+              const step = stepOf(frames, editedFrame())
+              change({ ...technique, captions: { 'pt-BR': captions.map((c, i) => (i === step ? { ...c, ...patch } : c)) } })
             }}
             selected={selected}
             issues={issues(frames, Math.round(ui.time))}
@@ -259,19 +304,20 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
             saveFailed={saveFailed}
             rotating={rotating}
             onRotating={setRotating}
-            saved={saved === frames}
+            saved={saved === technique}
             onSave={save}
             onStep={goTo}
             onSelect={setSelected}
-            onTurn={(degrees) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: turn(f[selected], degrees) } : f)))}
-            onAdjust={(end, kind, degrees) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: adjust(f[selected], end, kind, degrees) } : f)))}
-            onFoot={(end, alive) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: setFoot(f[selected], end, alive) } : f)))}
-            onFlip={(side) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: flipGrip(f[selected], side) } : f)))}
+            onTurn={(degrees) => edit((pose) => turn(pose, degrees))}
+            onAdjust={(end, kind, degrees) => edit((pose) => adjust(pose, end, kind, degrees))}
+            onFoot={(end, alive) => edit((pose) => setFoot(pose, end, alive))}
+            onFlip={(side) => edit((pose) => flipGrip(pose, side))}
             onUndo={() => {
-              setFrames(history[history.length - 1])
+              setTechnique(history[history.length - 1])
               setHistory(history.slice(0, -1))
             }}
-            onReset={() => window.confirm(t('editor.confirmReset')) && change(upa)}
+            discards={!original}
+            onReset={reset}
             onExport={download}
             onDone={() => {
               update({ loop: null })
@@ -281,11 +327,11 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
         ) : (
           <>
         <button className="secondary" onClick={onClose}>{t('actions.back')}</button>
-        <h2>{t('upa.title')}</h2>
-        <p className="legend"><span className="you">● {t('upa.you')}</span> <span className="opponent">● {t('upa.opponent')}</span></p>
+        <h2>{t(`technique.${id}`)}</h2>
+        <p className="legend"><span className="you">● {t('viewer.you')}</span> <span className="opponent">● {t('viewer.opponent')}</span></p>
         <ol className="steps">
           {captions.map((caption, index) => (
-            <li key={caption.title}>
+            <li key={index}>
               <button ref={index === step ? current : undefined} className="step" aria-current={index === step ? 'step' : undefined} onClick={() => goTo(frameOf(frames, index))}>
                 <strong>{index + 1}. {caption.title}</strong>
                 <span>{caption.detail}</span>
@@ -294,11 +340,11 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
           ))}
         </ol>
         <div className="controls">
-          <input type="range" aria-label={t('upa.timeline')} min={0} max={end} step={0.01} value={ui.time} onChange={(e) => goTo(Number(e.target.value))} />
+          <input type="range" aria-label={t('viewer.timeline')} min={0} max={end} step={0.01} value={ui.time} onChange={(e) => goTo(Number(e.target.value))} />
           <div className="row">
-            <button className="secondary" onClick={() => goTo(frameOf(frames, Math.max(stepOf(frames, Math.ceil(ui.time)) - 1, 0)))}>{t('upa.previous')}</button>
-            <button onClick={() => update({ playing: !ui.playing })}>{t(ui.playing ? 'upa.pause' : 'upa.play')}</button>
-            <button className="secondary" onClick={() => goTo(frameOf(frames, stepOf(frames, Math.floor(ui.time) + 1)))}>{t('upa.next')}</button>
+            <button className="secondary" onClick={() => goTo(frameOf(frames, Math.max(stepOf(frames, Math.ceil(ui.time)) - 1, 0)))}>{t('viewer.previous')}</button>
+            <button onClick={() => update({ playing: !ui.playing })}>{t(ui.playing ? 'viewer.pause' : 'viewer.play')}</button>
+            <button className="secondary" onClick={() => goTo(frameOf(frames, stepOf(frames, Math.floor(ui.time) + 1)))}>{t('viewer.next')}</button>
           </div>
           <div className="row">
             {[0.25, 0.5, 1].map((speed) => (

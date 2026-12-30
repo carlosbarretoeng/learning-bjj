@@ -1,4 +1,13 @@
-[
+{
+"captions": {"pt-BR": [
+  {"title":"Montada","detail":"Cotovelos junto ao corpo, mãos protegendo o pescoço, pés plantados perto do quadril."},
+  {"title":"Prenda o braço","detail":"Escolha um braço dele e segure com as duas mãos: uma no punho, outra perto do cotovelo. Cole o braço no seu peito."},
+  {"title":"Prenda o pé","detail":"Passe o seu pé por fora do pé do mesmo lado do braço preso, para que ele não consiga apoiar."},
+  {"title":"Faça a ponte","detail":"Suba o quadril com força, na direção do seu ombro, jogando o peso dele para a frente."},
+  {"title":"Vire","detail":"Gire por cima do ombro para o lado do braço e do pé presos."},
+  {"title":"Termine na guarda","detail":"Caia por cima, de joelhos, dentro da guarda dele. Levante a postura."}
+]},
+"frames": [
   {"you":{"pelvis":[0,0.12,0],"spine":[-0.9999755009003382,0,0.006999828506302368],"front":[0,1,0.028],"lHand":"rWrist","rHand":"lWrist","lElbow":[0.7698166895681271,0.30281888736566137,-0.5618567307748416],"rElbow":[0.238,0.077,0.123],"lFoot":[0.351,0.055,-0.141],"rFoot":[0.348,0.063,0.229],"lKnee":[0.2947641727531151,0.9552542635517619,0.02456368106275959],"rKnee":[0.3161640688609539,0.9458792803939282,0.07316193329013809],"rTwist":0},
    "opponent":{"pelvis":[-0.083,0.291,0],"spine":[-0.359,0.931,-0.067],"front":[-0.932,-0.361,-0.02],"lHand":[-0.5,0.404,0.105],"rHand":[-0.44,0.377,-0.111],"lElbow":[0.7183485228257955,-0.5395456153975408,0.439165035788696],"rElbow":[0.1376132310779062,-0.9862281560583278,-0.09174215405193747],"lFoot":[0.093,0.049,0.332],"rFoot":[0.1,0.061,-0.336],"lKnee":[-0.328,-0.057,0.1],"rKnee":[-0.328,-0.066,-0.102],"lTwist":90,"lFlex":0,"rTwist":90,"rFootFlex":-15,"lFootFlex":-15}},
   {"tween":true,
@@ -19,7 +28,8 @@
   {"tween":true,
    "you":{"pelvis":[-0.085,0.418,-0.213],"spine":[-0.7,-0.112,0.457],"front":[0.249,0.363,-0.898],"lHand":"rWrist","rHand":"rElbow","lElbow":[0.195,-0.11,-0.184],"rElbow":[0.102,0.186,-0.159],"lFoot":[0.2,0.07,-0.133],"rFoot":[0.494,0.404,0.3],"lKnee":[0,0.707,-0.707],"rKnee":[-0.074,0.719,-0.691]},
    "opponent":{"pelvis":[-0.051,0.517,-0.419],"spine":[-0.48,0.069,-0.101],"front":[-0.403,-0.358,0.843],"lHand":[-0.85,0.573,0.32],"rHand":[-0.521,0.239,-0.182],"lElbow":[0.202,-0.133,0.97],"rElbow":[0.167,-0.127,0.105],"lFoot":[0.078,0.46,0.235],"rFoot":[0.169,0.073,0.013],"lKnee":[-0.226,0.17,0.005],"rKnee":[-0.248,-0.163,0.035],"rFootTwist":-45,"rFootFlex":3}},
-  {"you":{"pelvis":[-0.085,0.419,-0.375],"spine":[-0.7,0.244,0.402],"front":[0.249,-0.378,-0.892],"lHand":"rWrist","rHand":"rElbow","lElbow":[0.195,-0.208,-0.052],"rElbow":[0.102,0.019,-0.244],"lFoot":[0.2,0.135,0.022],"rFoot":[0.494,0.46,-0.002],"lKnee":[0,0,-1],"rKnee":[-0.074,0.02,-0.997]},
+  {"flow":true,
+   "you":{"pelvis":[-0.085,0.419,-0.375],"spine":[-0.7,0.244,0.402],"front":[0.249,-0.378,-0.892],"lHand":"rWrist","rHand":"rElbow","lElbow":[0.195,-0.208,-0.052],"rElbow":[0.102,0.019,-0.244],"lFoot":[0.2,0.135,0.022],"rFoot":[0.494,0.46,-0.002],"lKnee":[0,0,-1],"rKnee":[-0.074,0.02,-0.997]},
    "opponent":{"pelvis":[-0.051,0.343,-0.59],"spine":[-0.48,-0.023,-0.12],"front":[-0.403,0.343,0.849],"lHand":[-0.85,0.905,-0.108],"rHand":[-0.521,0.314,-0.226],"lElbow":[0.202,0.592,0.78],"rElbow":[0.167,-0.016,0.164],"lFoot":[0.078,0.46,-0.226],"rFoot":[0.169,0.334,0.029],"lKnee":[-0.226,0.124,-0.117],"rKnee":[-0.248,-0.091,0.14],"rFootTwist":-45,"rFootFlex":3}},
   {"tween":true,
    "you":{"pelvis":[-0.085,0.486,-0.584],"spine":[-0.7,0.457,0.112],"front":[0.249,-0.898,-0.363],"lHand":"rWrist","rHand":"rElbow","lElbow":[0.195,-0.184,0.11],"rElbow":[0.102,-0.159,-0.186],"lFoot":[0.2,0.46,-0.102],"rFoot":[0.494,0.46,-0.57],"lKnee":[0,-0.707,-0.707],"rKnee":[-0.074,-0.691,-0.719]},
@@ -27,3 +37,4 @@
   {"you":{"pelvis":[0.229,0.38,-0.685],"spine":[-0.5,0.87,0],"front":[-1,0,0],"lHand":[-0.251,0.32,-0.595],"rHand":[-0.251,0.32,-0.775],"lElbow":[0.4,-0.1,1],"rElbow":[0.4,-0.1,-1],"lFoot":[0.549,0.07,-0.465],"rFoot":[0.549,0.07,-0.905],"lKnee":[-1,-0.4,0.5],"rKnee":[-1,-0.4,-0.5]},
    "opponent":{"pelvis":[-0.051,0.14,-0.685],"spine":[-1,0.02,0],"front":[0,1,0],"lHand":"rWrist","rHand":"lWrist","lElbow":[0.3,-0.3,-1],"rElbow":[0.3,-0.3,1],"lFoot":[0.409,0.34,-0.615],"rFoot":[0.409,0.27,-0.755],"lKnee":[0,0.4,-1],"rKnee":[0,0.4,1]}}
 ]
+}

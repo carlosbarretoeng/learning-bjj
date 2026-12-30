@@ -126,6 +126,8 @@ export interface Frame {
   opponent: Pose
   /** An in-between pose that only guides the movement; it has no caption of its own. */
   tween?: boolean
+  /** A step the movement passes through without stopping. */
+  flow?: boolean
 }
 
 /** How many captioned steps come before this frame: its own step, or the one a tween leads to. */
@@ -138,7 +140,7 @@ export const frameOf = (frames: Frame[], step: number) => {
 }
 
 /** Whether the movement passes through a frame without stopping. */
-export const flows = (frames: Frame[], index: number) => Boolean(frames[index]?.tween) || FLOW.has(stepOf(frames, index))
+export const flows = (frames: Frame[], index: number) => Boolean(frames[index]?.tween || frames[index]?.flow)
 
 const POINTS = ['pelvis', 'lFoot', 'rFoot'] as const
 const DIRECTIONS = ['spine', 'front', 'lElbow', 'rElbow', 'lKnee', 'rKnee'] as const
@@ -146,8 +148,6 @@ const LIMBS = [
   ['lElbow', 'lShoulder', 'lWrist'], ['rElbow', 'rShoulder', 'rWrist'],
   ['lKnee', 'lHip', 'lAnkle'], ['rKnee', 'rHip', 'rAnkle'],
 ] as const
-/** Steps the movement flows through without stopping: the roll is one motion. */
-export const FLOW: ReadonlySet<number> = new Set([4])
 /** A foot that changes place leaves the mat by this much on the way. */
 const LIFT = 0.07
 

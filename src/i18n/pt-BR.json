@@ -9,7 +9,10 @@
     "search": "Buscar golpe",
     "empty": "Nenhum golpe encontrado.",
     "watch": "Ver em 3D",
-    "soon": "Em breve"
+    "soon": "Em breve",
+    "draft": "Rascunho",
+    "create": "Criar este golpe",
+    "from": "Começar da posição"
   },
   "category": {
     "escape": "Saídas",
@@ -38,44 +41,6 @@
     "doubleLeg": "Double leg",
     "singleLeg": "Single leg",
     "osotoGari": "Osoto gari"
-  },
-  "upa": {
-    "title": "Saída de montada com upa",
-    "you": "Você",
-    "opponent": "Oponente",
-    "previous": "Anterior",
-    "next": "Próximo",
-    "play": "Reproduzir",
-    "pause": "Pausar",
-    "timeline": "Linha do tempo",
-    "loading": "Carregando…",
-    "noWebgl": "Este navegador não conseguiu abrir o 3D.",
-    "steps": [
-      {
-        "title": "Montada",
-        "detail": "Cotovelos junto ao corpo, mãos protegendo o pescoço, pés plantados perto do quadril."
-      },
-      {
-        "title": "Prenda o braço",
-        "detail": "Escolha um braço dele e segure com as duas mãos: uma no punho, outra perto do cotovelo. Cole o braço no seu peito."
-      },
-      {
-        "title": "Prenda o pé",
-        "detail": "Passe o seu pé por fora do pé do mesmo lado do braço preso, para que ele não consiga apoiar."
-      },
-      {
-        "title": "Faça a ponte",
-        "detail": "Suba o quadril com força, na direção do seu ombro, jogando o peso dele para a frente."
-      },
-      {
-        "title": "Vire",
-        "detail": "Gire por cima do ombro para o lado do braço e do pé presos."
-      },
-      {
-        "title": "Termine na guarda",
-        "detail": "Caia por cima, de joelhos, dentro da guarda dele. Levante a postura."
-      }
-    ]
   },
   "editor": {
     "open": "Editar poses",
@@ -137,6 +102,24 @@
     "loop": "▶ Ver até a próxima",
     "stopLoop": "■ Parar e voltar a editar",
     "looping": "Repetindo a passagem desta pose para a próxima. Arraste o fundo para girar a câmera.",
-    "inherit": "Copiar a pose anterior"
+    "inherit": "Copiar a pose anterior",
+    "addPhase": "+ Fase",
+    "phaseTitle": "Nome da fase",
+    "phaseDetail": "Explicação",
+    "flow": "Sem pausa nesta fase",
+    "newPhase": "Nova fase",
+    "confirmDiscard": "Descartar este golpe ainda não salvo?",
+    "discard": "Descartar golpe"
+  },
+  "viewer": {
+    "you": "Você",
+    "opponent": "Oponente",
+    "previous": "Anterior",
+    "next": "Próximo",
+    "play": "Reproduzir",
+    "pause": "Pausar",
+    "timeline": "Linha do tempo",
+    "loading": "Carregando…",
+    "noWebgl": "Este navegador não conseguiu abrir o 3D."
   }
 }
