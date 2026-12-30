@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drag, issues, loadFrames, adjust, saveFrames, turn } from './editor'
+import { drag, issues, loadFrames, adjust, rotate, saveFrames, turn } from './editor'
 import { length, sample, solve, sub, type Frame, type Vec } from './rig'
 import { upa } from './upa'
 
@@ -58,5 +58,22 @@ describe('shoulders and wrists', () => {
     expect(bent.lFlex).toBe(70)
     expect(adjust(bent, 'rFoot', 'flex', 500).rFootFlex).toBe(50)
     expect(sample([{ ...upa[0], you: bent }, ...upa.slice(1)], 0.5).angles.you.l.flex).toBe(35)
+  })
+})
+
+describe('rotation rings', () => {
+  const quarter = Math.SQRT1_2
+  it('turns the whole trunk in the world', () => {
+    const pose = rotate({ ...upa[0].you, spine: [1, 0, 0], front: [0, 1, 0] }, 'chest', [0, 0, quarter, quarter])
+    expect(length(sub(pose.spine, [0, 1, 0]))).toBeLessThan(0.01)
+    expect(length(sub(pose.front, [-1, 0, 0]))).toBeLessThan(0.01)
+  })
+
+  it('reads wrist twist and bend, mirrored between hands', () => {
+    const half = Math.PI / 12
+    const twist: [number, number, number, number] = [0, Math.sin(half), 0, Math.cos(half)]
+    expect(rotate({ ...upa[1].you, lTwist: 0 }, 'lWrist', twist).lTwist).toBe(-30)
+    expect(rotate({ ...upa[1].you, rTwist: 0 }, 'rWrist', twist).rTwist).toBe(30)
+    expect(rotate({ ...upa[1].you, lFlex: 0 }, 'lWrist', [Math.sin(half), 0, 0, Math.cos(half)]).lFlex).toBe(-30)
   })
 })

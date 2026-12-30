@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import * as THREE from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { drag, issues, loadFrames, saveFrames, adjust, flipGrip, setFoot, turn, type Who } from './editor'
+import { drag, issues, loadFrames, saveFrames, adjust, flipGrip, rotate, setFoot, turn, type Who } from './editor'
 import { EditorPanel } from './EditorPanel'
 import { jointHandles } from './handles'
 import { mannequin } from './mannequin'
@@ -25,11 +25,13 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
   const [frames, setFrames] = useState(() => loadFrames(upa))
   const [editing, setEditing] = useState(false)
   const [selected, setSelected] = useState<Who>('you')
+  const [rotating, setRotating] = useState(false)
   const [history, setHistory] = useState<typeof frames[]>([])
   const [saveFailed, setSaveFailed] = useState(false)
   const [saved, setSaved] = useState<typeof frames | null>(null)
   // The render loop and pointer handlers read the latest values from here.
-  const live = useRef({ frames, editing, dirty: true })
+  const live = useRef({ frames, editing, rotating, dirty: true })
+  live.current.rotating = rotating
   live.current.frames = frames
   live.current.editing = editing
 
@@ -99,9 +101,16 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
     })
     resize.observe(element)
 
+    let grabbed = live.current.frames
+    const put = (next: typeof frames) => {
+      live.current.frames = next
+      live.current.dirty = true
+      setFrames(next)
+    }
     const handles = jointHandles(scene, camera, renderer.domElement, controls, {
       start: (who) => {
         setSelected(who)
+        grabbed = live.current.frames
         setHistory((h) => [...h.slice(-49), live.current.frames])
       },
       move: (who, handle, point) => {
@@ -109,9 +118,11 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
         const solved = sample(live.current.frames, step)
         const other = who === 'you' ? solved.opponent : solved.you
         const next = live.current.frames.map((frame, i) => (i === step ? { ...frame, [who]: drag(frame[who], handle, point, solved[who], other) } : frame))
-        live.current.frames = next
-        live.current.dirty = true
-        setFrames(next)
+        put(next)
+      },
+      rotate: (who, handle, turned) => {
+        const step = Math.round(clock.current.time)
+        put(grabbed.map((frame, i) => (i === step ? { ...frame, [who]: rotate(frame[who], handle, turned) } : frame)))
       },
     })
 
@@ -133,9 +144,12 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
         shown = c.time
         live.current.dirty = false
         const { you, opponent, grips, angles } = sample(live.current.frames, shown)
-        handles.update({ you, opponent }, live.current.editing)
-        moveYou(you, opponent, grips.you, angles.you)
-        moveOpponent(opponent, you, grips.opponent, angles.opponent)
+        const turns = {
+          you: moveYou(you, opponent, grips.you, angles.you),
+          opponent: moveOpponent(opponent, you, grips.opponent, angles.opponent),
+        }
+        handles.setRotating(live.current.rotating)
+        handles.update({ you, opponent }, live.current.editing, turns)
       }
       controls.update()
       renderer.render(scene, camera)
@@ -171,7 +185,7 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     live.current.dirty = true
-  }, [frames, editing])
+  }, [frames, editing, rotating])
 
   // A draft survives reloads until it is saved for good.
   useEffect(() => {
@@ -222,6 +236,8 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
             issues={issues(frames, Math.round(ui.time))}
             canUndo={history.length > 0}
             saveFailed={saveFailed}
+            rotating={rotating}
+            onRotating={setRotating}
             saved={saved === frames}
             onSave={save}
             onStep={goTo}

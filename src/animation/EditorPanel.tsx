@@ -10,6 +10,8 @@ interface Props {
   issues: Issue[]
   canUndo: boolean
   saveFailed: boolean
+  rotating: boolean
+  onRotating: (rotating: boolean) => void
   saved: boolean
   onSave: () => void
   onStep: (step: number) => void
@@ -41,6 +43,11 @@ export function EditorPanel(props: Props) {
       <div className="row">
         {(['you', 'opponent'] as const).map((who) => (
           <button key={who} className={props.selected === who ? '' : 'secondary'} aria-pressed={props.selected === who} onClick={() => props.onSelect(who)}>{t(`upa.${who}`)}</button>
+        ))}
+      </div>
+      <div className="row">
+        {[false, true].map((rings) => (
+          <button key={String(rings)} className={props.rotating === rings ? '' : 'secondary'} aria-pressed={props.rotating === rings} onClick={() => props.onRotating(rings)}>{t(rings ? 'editor.rings' : 'editor.arrows')}</button>
         ))}
       </div>
       <div className="row">

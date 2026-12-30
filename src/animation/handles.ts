@@ -1,8 +1,8 @@
 import * as THREE from 'three'
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
-import { HANDLES, type Handle, type Who } from './editor'
-import type { Joints, Vec } from './rig'
+import { HANDLES, ROTATABLE, type Handle, type Quat, type Who } from './editor'
+import type { End, Joints, Vec } from './rig'
 
 /** Dots on the joints that can be dragged across the plane facing the camera. */
 export function jointHandles(
@@ -10,7 +10,12 @@ export function jointHandles(
   camera: THREE.Camera,
   canvas: HTMLCanvasElement,
   orbit: OrbitControls,
-  on: { start: (who: Who) => void; move: (who: Who, handle: Handle, point: Vec) => void },
+  on: {
+    start: (who: Who) => void
+    move: (who: Who, handle: Handle, point: Vec) => void
+    /** Total rotation since the drag began. */
+    rotate: (who: Who, handle: Handle, turned: Quat) => void
+  },
 ) {
   const geometry = new THREE.SphereGeometry(0.028, 16, 12)
   const colors: Record<Who, number> = { you: 0x7df9ff, opponent: 0xffb020 }
@@ -31,12 +36,39 @@ export function jointHandles(
   const helper = axes.getHelper()
   scene.add(helper)
   let chosen: (typeof dots)[number] | null = null
+  let rotating = false
+  let turning = false
+  const before = new THREE.Quaternion()
   axes.addEventListener('dragging-changed', (event) => {
     orbit.enabled = !event.value
-    if (event.value && chosen) on.start(chosen.who)
+    turning = Boolean(event.value) && axes.mode === 'rotate'
+    if (event.value && chosen) {
+      before.copy(chosen.dot.quaternion)
+      on.start(chosen.who)
+    }
   })
+
+  /** Arrows, or rings on the joints that can turn. */
+  function configure() {
+    if (!chosen) return
+    const end = ROTATABLE[chosen.handle]
+    const ring = rotating && end !== undefined
+    axes.setMode(ring ? 'rotate' : 'translate')
+    const local = ring && end !== 'trunk'
+    axes.setSpace(local ? 'local' : 'world')
+    const foot = local && end.endsWith('Foot')
+    axes.showX = true
+    axes.showY = !local || !foot
+    axes.showZ = !local || foot
+  }
   axes.addEventListener('objectChange', () => {
-    if (chosen) on.move(chosen.who, chosen.handle, chosen.dot.position.toArray())
+    if (!chosen) return
+    if (axes.mode !== 'rotate') return on.move(chosen.who, chosen.handle, chosen.dot.position.toArray())
+    // World rotation for the trunk, rotation within the hand or foot otherwise.
+    const turned = axes.space === 'world'
+      ? chosen.dot.quaternion.clone().multiply(before.clone().invert())
+      : before.clone().invert().multiply(chosen.dot.quaternion)
+    on.rotate(chosen.who, chosen.handle, turned.toArray() as Quat)
   })
 
   const ray = new THREE.Raycaster()
@@ -57,6 +89,7 @@ export function jointHandles(
     active = dots.find((d) => d.dot === hit.object)!
     chosen = active
     axes.attach(active.dot)
+    configure()
     plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), active.dot.position)
     const point = ray.ray.intersectPlane(plane, new THREE.Vector3())
     offset.copy(active.dot.position).sub(point ?? active.dot.position)
@@ -81,10 +114,20 @@ export function jointHandles(
   canvas.addEventListener('pointercancel', up)
 
   return {
-    update(solved: Record<Who, Joints>, visible: boolean) {
+    setRotating(value: boolean) {
+      rotating = value
+      configure()
+    },
+    update(solved: Record<Who, Joints>, visible: boolean, turns: Record<Who, Record<End, THREE.Quaternion>>) {
       for (const { who, handle, dot } of dots) {
         dot.visible = visible
         dot.position.set(...solved[who][handle])
+        const end = ROTATABLE[handle]
+        // While a ring is being dragged the gizmo owns the rotation.
+        if (!(turning && chosen?.dot === dot)) {
+          if (end && end !== 'trunk') dot.quaternion.copy(turns[who][end])
+          else dot.quaternion.identity()
+        }
       }
       if (!visible && chosen) {
         axes.detach()

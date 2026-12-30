@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
-import type { Angles, GripChange, Joint, Joints } from './rig'
+import type { Angles, End, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
   shirt: number
@@ -243,5 +243,9 @@ export function mannequin(scene: THREE.Scene, look: Look) {
       foot.rotateZ((s === 'l' ? -1 : 1) * THREE.MathUtils.degToRad(angles[`${s}Foot`].twist))
       foot.rotateX(-THREE.MathUtils.degToRad(angles[`${s}Foot`].flex))
     }
+    // The editor aligns its rings with these.
+    return Object.fromEntries(
+      extremities.flatMap(({ s, hand, foot }) => [[s, hand.group.quaternion], [`${s}Foot`, foot.quaternion]]),
+    ) as Record<End, THREE.Quaternion>
   }
 }

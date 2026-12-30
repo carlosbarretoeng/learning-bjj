@@ -60,6 +60,34 @@ export function flipGrip(pose: Pose, side: 'l' | 'r'): Pose {
   return { ...pose, [`${side}Flip`]: !pose[`${side}Flip`] }
 }
 
+export type Quat = [x: number, y: number, z: number, w: number]
+
+/** Joints that show rings in rotate mode, and the wrist or ankle each one drives. */
+export const ROTATABLE: Partial<Record<Handle, End | 'trunk'>> = {
+  lWrist: 'l', rWrist: 'r', lAnkle: 'lFoot', rAnkle: 'rFoot', pelvis: 'trunk', chest: 'trunk',
+}
+
+const spin = (v: Vec, [x, y, z, w]: Quat): Vec => {
+  const t = scale(cross([x, y, z], v), 2)
+  return add(add(v, scale(t, w)), cross([x, y, z], t))
+}
+
+/**
+ * Applies a ring drag to the pose it started from. For the trunk `turned` is a rotation in the
+ * world; for a wrist or ankle it is relative to the hand or foot itself.
+ */
+export function rotate(pose: Pose, handle: Handle, turned: Quat): Pose {
+  const end = ROTATABLE[handle]
+  if (!end) return pose
+  if (end === 'trunk') return { ...pose, spine: round(spin(pose.spine, turned)), front: round(spin(pose.front, turned)) }
+  const [x, y, z, w] = turned
+  const degrees = (part: number) => Math.round((2 * Math.atan(part / (w || 1e-9)) * 180) / Math.PI)
+  const mirror = handle[0] === 'l' ? -1 : 1
+  // Hands twist about their fingers (y), feet about the vertical of the sole (z); both bend about x.
+  const twisted = adjust(pose, end, 'twist', mirror * degrees(end.endsWith('Foot') ? z : y))
+  return adjust(twisted, end, 'flex', -degrees(x))
+}
+
 /** Turns a fighter around their own spine (rolling onto one side). */
 export function turn(pose: Pose, degrees: number): Pose {
   const l = length(pose.spine) || 1
