@@ -115,3 +115,38 @@ export function armInTorso(arm: Joints, side: 'l' | 'r', body: Joints) {
   }
   return depth
 }
+
+type Capsule = [from: keyof Joints, to: keyof Joints, radius: number, name: string]
+/** Rough volume of each body part. */
+const VOLUME: Capsule[] = [
+  ['pelvis', 'chest', 0.12, 'torso'],
+  ['head', 'head', 0.09, 'head'],
+  ...(['l', 'r'] as const).flatMap((s): Capsule[] => [
+    [`${s}Hip`, `${s}Knee`, 0.08, 'thigh'],
+    [`${s}Knee`, `${s}Ankle`, 0.05, 'shin'],
+    [`${s}Shoulder`, `${s}Elbow`, 0.05, 'upperArm'],
+    [`${s}Elbow`, `${s}Wrist`, 0.035, 'forearm'],
+  ]),
+]
+/** Flesh gives a little before it looks like one body is inside the other. */
+const SQUASH = 0.035
+
+/** Total depth, in metres, by which parts of one body sink into the other. */
+export function overlap(a: Joints, b: Joints) {
+  let total = 0
+  for (const [a0, a1, ra, na] of VOLUME) {
+    for (const [b0, b1, rb, nb] of VOLUME) {
+      // Gripping arms touch by design.
+      if (na === 'forearm' && nb === 'forearm') continue
+      let near = Infinity
+      for (let i = 0; i <= 8; i++) {
+        const p = add(a[a0], scale(sub(a[a1], a[a0]), i / 8))
+        const along = sub(b[b1], b[b0])
+        const t = Math.min(1, Math.max(0, dot(sub(p, b[b0]), along) / (dot(along, along) || 1)))
+        near = Math.min(near, length(sub(p, add(b[b0], scale(along, t)))))
+      }
+      total += Math.max(0, ra + rb - SQUASH - near)
+    }
+  }
+  return total
+}
