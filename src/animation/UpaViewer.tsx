@@ -57,11 +57,11 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.shadowMap.enabled = true
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.1
+    renderer.toneMappingExposure = 0.95
     element.appendChild(renderer.domElement)
 
     const scene = new THREE.Scene()
-    dojo(scene)
+    dojo(scene, renderer)
 
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 30)
     camera.position.set(1.05, 1.3, 1.55)

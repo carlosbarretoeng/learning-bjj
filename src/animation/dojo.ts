@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
 /** Draws on a canvas and returns it as a colour texture. */
 function painted(width: number, height: number, draw: (g: CanvasRenderingContext2D) => void) {
@@ -22,7 +23,13 @@ function speckle(g: CanvasRenderingContext2D, width: number, height: number, cou
 }
 
 /** The academy: a tatami with its fighting area, padded walls and warm light. */
-export function dojo(scene: THREE.Scene) {
+export function dojo(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
+  // Soft light arriving from every direction, so cloth and skin keep their shape in the shade.
+  const studio = new THREE.PMREMGenerator(renderer)
+  scene.environment = studio.fromScene(new RoomEnvironment(), 0.04).texture
+  scene.environmentIntensity = 0.32
+  studio.dispose()
+
   // Ten metres of mat in one-metre tiles: blue in the middle, a yellow band, dark outside.
   const tile = 128
   const mats = painted(tile * 10, tile * 10, (g) => {
@@ -76,5 +83,5 @@ export function dojo(scene: THREE.Scene) {
   Object.assign(sun.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5 })
   const rim = new THREE.DirectionalLight(0x9cc4ff, 1.1)
   rim.position.set(-2.5, 1.5, -2)
-  scene.add(new THREE.HemisphereLight(0xeef2ff, 0x4a3b2c, 1.3), sun, rim, floor, walls)
+  scene.add(new THREE.HemisphereLight(0xeef2ff, 0x4a3b2c, 0.75), sun, rim, floor, walls)
 }

@@ -64,6 +64,90 @@ function aim(object: THREE.Object3D, y: THREE.Vector3, z: THREE.Vector3) {
   object.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(y.clone().cross(forward), y, forward))
 }
 
+/** Radius at `t` (0 to 1) along a bone, from its evenly spaced profile. */
+function radiusOf(profile: number[], t: number) {
+  const x = THREE.MathUtils.clamp(t, 0, 1) * (profile.length - 1)
+  const i = Math.min(Math.floor(x), profile.length - 2)
+  return THREE.MathUtils.lerp(profile[i], profile[i + 1], x - i)
+}
+
+const RINGS = 40
+const SIDES = 24
+
+/**
+ * Part of an arm or leg as one continuous surface that bends smoothly at the middle joint.
+ * `span` runs from 0 at the root, through 1 at the middle joint, to 2 at the end.
+ */
+function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profiles: [number[], number[]], span: [number, number], material: THREE.Material, creases: number) {
+  const geometry = new THREE.BufferGeometry()
+  const positions = new THREE.BufferAttribute(new Float32Array(RINGS * (SIDES + 1) * 3), 3)
+  const normals = new THREE.BufferAttribute(new Float32Array(RINGS * (SIDES + 1) * 3), 3)
+  const uv = new Float32Array(RINGS * (SIDES + 1) * 2)
+  const index: number[] = []
+  for (let i = 0; i < RINGS; i++) {
+    for (let j = 0; j <= SIDES; j++) {
+      const n = i * (SIDES + 1) + j
+      uv.set([j / SIDES, (THREE.MathUtils.lerp(...span, i / (RINGS - 1)) * 0.3) / 0.25], n * 2)
+      if (i < RINGS - 1 && j < SIDES) index.push(n, n + 1, n + SIDES + 1, n + 1, n + SIDES + 2, n + SIDES + 1)
+    }
+  }
+  geometry.setAttribute('position', positions)
+  geometry.setAttribute('normal', normals)
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+  geometry.setIndex(index)
+  const mesh = new THREE.Mesh(geometry, material)
+  mesh.castShadow = mesh.receiveShadow = true
+  mesh.frustumCulled = false // its vertices move every frame
+  scene.add(mesh)
+
+  return (solved: Joints) => {
+    const [a, b, c] = joints.map((name) => vec(solved, name))
+    const upper = b.clone().sub(a)
+    const lower = c.clone().sub(b)
+    const first = upper.length()
+    const second = lower.length()
+    upper.normalize()
+    lower.normalize()
+    // Within this distance of the middle joint the path is a curve instead of a corner.
+    const round = Math.min(0.085, first * 0.4, second * 0.4)
+    const enter = 1 - round / first
+    const leave = 1 + round / second
+    const curve = new THREE.QuadraticBezierCurve3(b.clone().addScaledVector(upper, -round), b, b.clone().addScaledVector(lower, round))
+    const path = (t: number) => {
+      if (t > enter && t < leave) return curve.getPoint((t - enter) / (leave - enter))
+      return t <= 1 ? a.clone().addScaledVector(upper, t * first) : b.clone().addScaledVector(lower, (t - 1) * second)
+    }
+    let previous = upper.clone()
+    const side = new THREE.Vector3(0, 0, 1).cross(upper)
+    if (side.lengthSq() < 0.01) side.set(1, 0, 0).cross(upper)
+    side.normalize()
+    for (let i = 0; i < RINGS; i++) {
+      const t = THREE.MathUtils.lerp(...span, i / (RINGS - 1))
+      const centre = path(t)
+      const tangent = path(Math.min(t + 0.004, 2)).sub(path(Math.max(t - 0.004, 0))).normalize()
+      side.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(previous, tangent))
+      previous = tangent
+      const other = tangent.clone().cross(side)
+      const radius = t <= 1 ? radiusOf(profiles[0], t) : radiusOf(profiles[1], t - 1)
+      // Cloth gathers where the joint bends and, a little, along the whole limb.
+      const gather = Math.exp(-(((t - 1) / 0.28) ** 2))
+      for (let j = 0; j <= SIDES; j++) {
+        const angle = (j / SIDES) * Math.PI * 2
+        const fold = 1 + creases * (0.075 * gather * Math.sin(t * 34 + Math.sin(angle * 2) * 1.7) + 0.022 * Math.sin(t * 13 + angle * 3))
+        const out = side.clone().multiplyScalar(Math.cos(angle)).addScaledVector(other, Math.sin(angle))
+        const n = i * (SIDES + 1) + j
+        normals.setXYZ(n, out.x, out.y, out.z)
+        out.multiplyScalar(radius * fold).add(centre)
+        positions.setXYZ(n, out.x, out.y, out.z)
+      }
+    }
+    positions.needsUpdate = true
+    // Folds only read if the normals follow them.
+    if (creases) geometry.computeVertexNormals()
+    else normals.needsUpdate = true
+  }
+}
+
 /** Builds one grappler and returns the function that moves it to a pose. */
 export function mannequin(scene: THREE.Scene, look: Look) {
   const cloth = weave()
@@ -90,28 +174,22 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     return part
   }
 
-  /** Part of a bone (0 = from, 1 = to), shaped by its muscle profile. */
-  const segment = (from: Joint, to: Joint, muscle: number[], material: THREE.Material, span: [number, number] = [0, 1]) => {
-    // Sample the profile over the covered span, so sleeves and shorts follow the muscle under them.
-    const radius = (t: number) => {
-      const x = t * (muscle.length - 1)
-      const i = Math.min(Math.floor(x), muscle.length - 2)
-      return THREE.MathUtils.lerp(muscle[i], muscle[i + 1], x - i)
-    }
-    const outline = Array.from({ length: 13 }, (_, i) => new THREE.Vector2(radius(THREE.MathUtils.lerp(...span, i / 12)), i / 12))
-    const r = outline[0].x
-    return { from, to, span, tube: mesh(new THREE.LatheGeometry(outline, 24), material), cap: ball(material, [r, r, r]) }
-  }
-
-  const segments = (['l', 'r'] as const).flatMap((s) => [
-    segment(`${s}Shoulder`, `${s}Elbow`, LIMBS.sleeve, materials.gi),
-    segment(`${s}Elbow`, `${s}Wrist`, LIMBS.lowerSleeve, materials.gi, [0, 0.84]),
-    segment(`${s}Elbow`, `${s}Wrist`, LIMBS.cuff, materials.trim, [0.74, 0.85]),
-    segment(`${s}Elbow`, `${s}Wrist`, LIMBS.wrist, materials.skin, [0.82, 1]),
-    segment(`${s}Hip`, `${s}Knee`, LIMBS.thigh, materials.gi),
-    segment(`${s}Knee`, `${s}Ankle`, LIMBS.trouser, materials.gi, [0, 0.8]),
-    segment(`${s}Knee`, `${s}Ankle`, LIMBS.hem, materials.trim, [0.73, 0.81]),
-    segment(`${s}Knee`, `${s}Ankle`, LIMBS.ankle, materials.skin, [0.78, 1]),
+  const limbs = (['l', 'r'] as const).flatMap((s) => {
+    const arm = [`${s}Shoulder`, `${s}Elbow`, `${s}Wrist`] as const
+    const leg = [`${s}Hip`, `${s}Knee`, `${s}Ankle`] as const
+    return [
+      sweep(scene, arm, [LIMBS.sleeve, LIMBS.lowerSleeve], [0, 1.84], materials.gi, 1),
+      sweep(scene, arm, [LIMBS.sleeve, LIMBS.cuff], [1.74, 1.85], materials.trim, 0),
+      sweep(scene, arm, [LIMBS.sleeve, LIMBS.wrist], [1.82, 2], materials.skin, 0),
+      sweep(scene, leg, [LIMBS.thigh, LIMBS.trouser], [0, 1.8], materials.gi, 1),
+      sweep(scene, leg, [LIMBS.thigh, LIMBS.hem], [1.73, 1.81], materials.trim, 0),
+      sweep(scene, leg, [LIMBS.thigh, LIMBS.ankle], [1.78, 2], materials.skin, 0),
+    ]
+  })
+  // Rounds off where each limb leaves the trunk.
+  const roots = (['l', 'r'] as const).flatMap((s) => [
+    { joint: `${s}Shoulder` as const, part: ball(materials.gi, [0.066, 0.066, 0.066]) },
+    { joint: `${s}Hip` as const, part: ball(materials.gi, [0.098, 0.098, 0.098]) },
   ])
 
   // Torso in its own frame: x to the grappler's left, y up the spine, z forward.
@@ -367,14 +445,8 @@ export function mannequin(scene: THREE.Scene, look: Look) {
       hand.thumb[1].quaternion.copy(first.invert().multiply(new THREE.Quaternion().setFromUnitVectors(UP, tip.normalize())))
     }
 
-    for (const { from, to, span, tube, cap } of segments) {
-      const start = at(from).lerp(at(to), span[0])
-      const direction = at(from).lerp(at(to), span[1]).sub(start)
-      tube.position.copy(start) // the profile starts at its origin
-      tube.scale.y = direction.length()
-      tube.quaternion.setFromUnitVectors(UP, direction.normalize())
-      cap?.position.copy(start)
-    }
+    for (const limb of limbs) limb(joints)
+    for (const { joint, part } of roots) part.position.copy(at(joint))
 
     for (const { s, foot } of extremities) {
       const { toes, top } = footAxes(joints, s)
