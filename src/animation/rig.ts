@@ -15,7 +15,9 @@ export type Joint = 'pelvis' | 'chest' | 'head' | `${Side}${Limb}`
 export type Joints = Record<Joint, Vec>
 export type Grips = Partial<Record<Side, Joint>>
 export type Flips = Partial<Record<Side, boolean>>
-export type GripChange = { from: Grips; to: Grips; t: number; flip: { from: Flips; to: Flips } }
+/** A fighter and their opponent as solved at one of the frames. */
+export type Posed = { self: Joints; other: Joints }
+export type GripChange = { from: Grips; to: Grips; t: number; flip: { from: Flips; to: Flips }; ends: Record<Side, [Posed, Posed]> }
 
 /** A fixed point, or a joint of the opponent (a grip). */
 export type Target = Vec | Joint
@@ -227,6 +229,7 @@ export function sample(frames: Frame[], time: number) {
     to: held(frames[i + 1][who]),
     t,
     flip: { from: flips(frames[i][who]), to: flips(frames[i + 1][who]) },
+    ends: { l: [posed(who, 'l', i), posed(who, 'l', i + 1)], r: [posed(who, 'r', i), posed(who, 'r', i + 1)] } as Record<Side, [Posed, Posed]>,
   })
   const angles = (who: Fighter) => {
     const at = (key: `${End}${'Twist' | 'Flex'}`) => {
@@ -236,6 +239,20 @@ export function sample(frames: Frame[], time: number) {
     return Object.fromEntries(
       (['l', 'r', 'lFoot', 'rFoot'] as const).map((end) => [end, { twist: at(`${end}Twist`), flex: at(`${end}Flex`) }]),
     ) as Angles
+  }
+  /**
+   * How a hand's side of the grip is decided: at the frame where it took hold, so that it keeps
+   * it for as long as it holds the same thing. A free hand is decided at the frame itself.
+   */
+  const posed = (who: Fighter, side: Side, index: number): Posed => {
+    const hold = (k: number) => frames[k][who][`${side}Hand`]
+    let k = index
+    while (k > 0 && typeof hold(k) === 'string' && hold(k - 1) === hold(k) && !frames[k - 1][who][`${side}Flip`] === !frames[k][who][`${side}Flip`]) k--
+    const frame = frames[k]
+    const rough = between(loose(frame.you), loose(frame.you), 0)
+    const opp = between(frame.opponent, frame.opponent, 0, rough)
+    const own = between(frame.you, frame.you, 0, opp)
+    return who === 'you' ? { self: own, other: opp } : { self: opp, other: own }
   }
   return { you, opponent, angles: { you: angles('you'), opponent: angles('opponent') }, grips: { you: grips('you'), opponent: grips('opponent') } }
 }

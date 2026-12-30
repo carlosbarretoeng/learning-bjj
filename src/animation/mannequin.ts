@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
-import type { Angles, End, GripChange, Joint, Joints } from './rig'
+import type { Angles, End, Posed, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
   shirt: number
@@ -167,41 +167,77 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     for (const { s, hand } of extremities) {
       const wrist = at(`${s}Wrist`)
       const forearm = wrist.clone().sub(at(`${s}Elbow`)).normalize()
-      /** Where the hand goes when it holds `held`, or when it is free. */
-      const place = (held: Joint | undefined, flip?: boolean) => {
-        if (!held) {
-          aim(hand.group, forearm, Math.abs(forearm.y) > 0.9 ? front : UP)
-          return { position: wrist.clone(), turn: hand.group.quaternion.clone() }
+      /**
+       * Turns a direction chosen at a frame into the same one now: first with the trunk, which may
+       * have rolled over, then the rest of the way the limb itself has moved.
+       */
+      const carry = (body: Joints, was: THREE.Vector3, is: THREE.Vector3) => {
+        const trunk = (joints: Joints) => {
+          const y = vec(joints, 'chest').sub(vec(joints, 'pelvis')).normalize()
+          const x = vec(joints, 'lShoulder').sub(vec(joints, 'rShoulder')).normalize()
+          return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y).normalize()))
         }
-      // Hold the forearm just above the wrist, or the arm just above the elbow.
-      const arm = held[0] as 'l' | 'r'
-      const towards = held.endsWith('Wrist') ? `${arm}Elbow` : `${arm}Shoulder`
-      const axis = vec(opponent, towards as Joint).sub(vec(opponent, held)).normalize()
-      const centre = vec(opponent, held).addScaledVector(axis, 0.04)
-      // The hand carries on from the forearm, across the limb; the fingers do the wrapping.
-      const fingers = forearm.clone().addScaledVector(axis, -forearm.dot(axis)).normalize()
-      const away = fingers.clone().cross(axis).normalize()
-      // Either side of the limb would do; take the one that twists the forearm least.
-      // Untwisted, the thumb points the way the elbow folds (towards the shoulder).
-      const thumbUp = at(`${s}Shoulder`).sub(at(`${s}Elbow`))
-      thumbUp.addScaledVector(forearm, -thumbUp.dot(forearm)).normalize()
-      const thumb = fingers.clone().cross(away).multiplyScalar(s === 'r' ? -1 : 1)
-      const reach = wrist.clone().sub(centre).normalize()
-      if (thumb.dot(thumbUp) + 0.4 * away.dot(reach) < 0) away.negate()
-      if (flip) away.negate()
-      const knuckles = centre.clone().addScaledVector(away, radiusAt(held) + 0.016)
-      hand.group.position.copy(knuckles).addScaledVector(fingers, -0.045)
-      // Keep the wrist within a bend a real one can make.
-      const arrival = hand.group.position.clone().sub(at(`${s}Elbow`)).normalize()
-      const bend = arrival.angleTo(fingers)
-      if (bend > WRIST_LIMIT) {
-        fingers.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(fingers, arrival).slerp(new THREE.Quaternion(), WRIST_LIMIT / bend))
+        const rolled = trunk(solved).multiply(trunk(body).invert())
+        const turned = was.clone().applyQuaternion(rolled)
+        // Near a half turn the leftover rotation has no defined side, so it fades out.
+        const rest = new THREE.Quaternion().setFromUnitVectors(turned, is)
+        const fade = 1 - THREE.MathUtils.smoothstep(turned.angleTo(is), 1.6, 2.4)
+        return new THREE.Quaternion().slerp(rest, fade).multiply(rolled)
       }
+
+      /** The held limb: which way it runs and where the hand closes on it. */
+      const limb = (held: Joint, body: Joints) => {
+        // Hold the forearm just above the wrist, or the arm just above the elbow.
+        const arm = held[0] as 'l' | 'r'
+        const towards = held.endsWith('Wrist') ? `${arm}Elbow` : `${arm}Shoulder`
+        const axis = vec(body, towards as Joint).sub(vec(body, held)).normalize()
+        return { axis, centre: vec(body, held).addScaledVector(axis, 0.04) }
+      }
+
+      /**
+       * Where the hand goes when it holds `held`, or when it is free. The side of the limb is
+       * chosen at the frame (`end`), never on the way: choosing while moving makes the hand jump.
+       */
+      const place = (held: Joint | undefined, flip: boolean | undefined, end: Posed) => {
+        const elbow = vec(end.self, `${s}Elbow`)
+        const reached = vec(end.self, `${s}Wrist`)
+        const lower = reached.clone().sub(elbow).normalize()
+        if (!held) {
+          // Chosen at the frame too, then carried by the forearm.
+          aim(hand.group, lower, Math.abs(lower.y) > 0.9 ? front : UP)
+          const carried = carry(end.self, lower, forearm).multiply(hand.group.quaternion)
+          return { position: wrist.clone(), turn: carried }
+        }
+        const then = limb(held, end.other)
+        // The hand carries on from the forearm, across the limb; the fingers do the wrapping.
+        const fingers = lower.clone().addScaledVector(then.axis, -lower.dot(then.axis)).normalize()
+        const away = fingers.clone().cross(then.axis).normalize()
+        // Either side of the limb would do; take the one that twists the forearm least.
+        // Untwisted, the thumb points the way the elbow folds (towards the shoulder).
+        const thumbUp = vec(end.self, `${s}Shoulder`).sub(elbow)
+        thumbUp.addScaledVector(lower, -thumbUp.dot(lower)).normalize()
+        const thumb = fingers.clone().cross(away).multiplyScalar(s === 'r' ? -1 : 1)
+        const reach = reached.clone().sub(then.centre).normalize()
+        if (thumb.dot(thumbUp) + 0.4 * away.dot(reach) < 0) away.negate()
+        if (flip) away.negate()
+
+        // Carry that choice along with the limb as it moves.
+        const now = limb(held, opponent)
+        const moved = carry(end.self, then.axis, now.axis)
+        fingers.applyQuaternion(moved)
+        away.applyQuaternion(moved)
+        hand.group.position.copy(now.centre).addScaledVector(away, radiusAt(held) + 0.016).addScaledVector(fingers, -0.045)
+        // Keep the wrist within a bend a real one can make.
+        const arrival = hand.group.position.clone().sub(at(`${s}Elbow`)).normalize()
+        const bend = arrival.angleTo(fingers)
+        if (bend > WRIST_LIMIT) {
+          fingers.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(fingers, arrival).slerp(new THREE.Quaternion(), WRIST_LIMIT / bend))
+        }
         aim(hand.group, fingers, away)
         return { position: hand.group.position.clone(), turn: hand.group.quaternion.clone() }
       }
-      const before = place(grips.from[s], grips.flip.from[s])
-      const after = place(grips.to[s], grips.flip.to[s])
+      const before = place(grips.from[s], grips.flip.from[s], grips.ends[s][0])
+      const after = place(grips.to[s], grips.flip.to[s], grips.ends[s][1])
       hand.group.position.copy(before.position).lerp(after.position, grips.t)
       // Changing grip, the hand goes around the arm it holds, never through it.
       const target = grips.to[s] ?? grips.from[s]
