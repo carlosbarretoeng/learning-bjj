@@ -28,7 +28,7 @@ function weave() {
   texture.magFilter = THREE.LinearFilter
   texture.minFilter = THREE.LinearMipmapLinearFilter
   texture.generateMipmaps = true
-  texture.repeat.set(4, 4)
+  texture.repeat.set(6, 6)
   texture.needsUpdate = true
   return texture
 }
@@ -58,9 +58,9 @@ function stitches(along: 'u' | 'v') {
 
 /** Radii from one joint to the next: loose sleeves and trousers, bare forearm ends and shins. */
 const LIMBS = {
-  sleeve: [0.072, 0.07, 0.064, 0.059, 0.055],
-  lowerSleeve: [0.055, 0.056, 0.052, 0.047, 0.042],
-  cuff: [0.058, 0.059, 0.055, 0.05, 0.045],
+  sleeve: [0.056, 0.066, 0.063, 0.06, 0.057],
+  lowerSleeve: [0.057, 0.058, 0.055, 0.052, 0.048],
+  cuff: [0.061, 0.062, 0.059, 0.056, 0.052],
   knee: [0.066, 0.065, 0.059, 0.05, 0.044],
   kneeTop: [0.102, 0.102, 0.092, 0.079, 0.067],
   wrist: [0.04, 0.046, 0.04, 0.031, 0.025],
@@ -96,7 +96,8 @@ const SIDES = 24
  * Part of an arm or leg as one continuous surface that bends smoothly at the middle joint.
  * `span` runs from 0 at the root, through 1 at the middle joint, to 2 at the end.
  */
-function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profiles: [number[], number[]], span: [number, number], material: THREE.Material, creases: number) {
+function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profiles: [number[], number[]], span: [number, number], /** The arm is set into the jacket: its sleeve starts a little towards this joint. */
+material: THREE.Material, creases: number, inward?: Joint) {
   const geometry = new THREE.BufferGeometry()
   const positions = new THREE.BufferAttribute(new Float32Array(RINGS * (SIDES + 1) * 3), 3)
   const normals = new THREE.BufferAttribute(new Float32Array(RINGS * (SIDES + 1) * 3), 3)
@@ -120,6 +121,7 @@ function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profi
 
   return (solved: Joints) => {
     const [a, b, c] = joints.map((name) => vec(solved, name))
+    if (inward) a.addScaledVector(vec(solved, inward).sub(a).normalize(), 0.045)
     const upper = b.clone().sub(a)
     const lower = c.clone().sub(b)
     const first = upper.length()
@@ -170,9 +172,9 @@ function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profi
 export function mannequin(scene: THREE.Scene, look: Look) {
   const cloth = weave()
   const paint = (color: number, roughness: number, bumpMap: THREE.Texture | null = null) =>
-    new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, bumpMap, bumpScale: 2.2, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, bumpMap, bumpScale: 1.3, envMapIntensity: 0.6, side: THREE.DoubleSide })
   const materials = {
-    gi: paint(look.gi, 0.86, cloth),
+    gi: paint(look.gi, 0.97, cloth),
     trim: paint(look.trim, 0.8, stitches('u')),
     collar: paint(look.trim, 0.8, stitches('v')),
     bar: paint(0x141416, 0.7, cloth),
@@ -199,9 +201,9 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     const arm = [`${s}Shoulder`, `${s}Elbow`, `${s}Wrist`] as const
     const leg = [`${s}Hip`, `${s}Knee`, `${s}Ankle`] as const
     return [
-      sweep(scene, arm, [LIMBS.sleeve, LIMBS.lowerSleeve], [0, 1.84], materials.gi, 1),
-      sweep(scene, arm, [LIMBS.sleeve, LIMBS.cuff], [1.74, 1.85], materials.trim, 0),
-      sweep(scene, arm, [LIMBS.sleeve, LIMBS.wrist], [1.82, 2], materials.skin, 0),
+      sweep(scene, arm, [LIMBS.sleeve, LIMBS.lowerSleeve], [0, 1.8], materials.gi, 1, `${s === 'l' ? 'r' : 'l'}Shoulder`),
+      sweep(scene, arm, [LIMBS.sleeve, LIMBS.cuff], [1.69, 1.81], materials.trim, 0),
+      sweep(scene, arm, [LIMBS.sleeve, LIMBS.wrist], [1.76, 2], materials.skin, 0),
       sweep(scene, leg, [LIMBS.thigh, LIMBS.trouser], [0, 1.8], materials.gi, 1),
       sweep(scene, leg, [LIMBS.thigh, LIMBS.hem], [1.68, 1.81], materials.trim, 0),
       // The doubled cloth over the knee.
@@ -211,7 +213,6 @@ export function mannequin(scene: THREE.Scene, look: Look) {
   })
   // Rounds off where each limb leaves the trunk.
   const roots = (['l', 'r'] as const).flatMap((s) => [
-    { joint: `${s}Shoulder` as const, part: ball(materials.gi, [0.066, 0.066, 0.066]) },
     { joint: `${s}Hip` as const, part: ball(materials.gi, [0.098, 0.098, 0.098]) },
   ])
 
@@ -220,25 +221,25 @@ export function mannequin(scene: THREE.Scene, look: Look) {
   scene.add(torso)
   mesh(jacketGeometry(), materials.gi, torso)
   // The undershirt showing in the V, then the two thick lapels closing over it.
-  mesh(neckline(0.545, 0.33, 0.085), materials.bar, torso)
+  mesh(neckline(0.548, 0.41, 0.07), materials.skin, torso)
   for (const side of [-1, 1]) {
-    const path: [number, number][] = [[0.052, 0.548], [0.076, 0.49], [0.066, 0.41], [0.037, 0.32], [-0.004, 0.23], [-0.048, 0.125]]
-    mesh(lapelGeometry(path.map(([x, y]) => [side * x, y]), 0.05, side === 1 ? 0.01 : 0.003), materials.collar, torso)
+    const path: [number, number][] = [[0.046, 0.552], [0.058, 0.5], [0.04, 0.43], [0.004, 0.37], [-0.055, 0.27], [-0.115, 0.13]]
+    mesh(lapelGeometry(path.map(([x, y]) => [side * x, y]), 0.056, side === 1 ? 0.012 : 0.004), materials.collar, torso)
   }
   mesh(skirtGeometry(), materials.gi, torso)
   mesh(skirtGeometry(true), materials.trim, torso)
 
-  mesh(beltGeometry(0.078, 0.128), materials.belt, torso)
+  mesh(beltGeometry(0.072, 0.136), materials.belt, torso)
   const knot = onJacket(0, 0.103)
-  mesh(new RoundedBoxGeometry(0.058, 0.044, 0.03, 2, 0.012), materials.belt, torso).position.set(0, 0.103, knot.z + 0.012)
+  mesh(new RoundedBoxGeometry(0.072, 0.056, 0.036, 2, 0.015), materials.belt, torso).position.set(0, 0.103, knot.z + 0.012)
   for (const side of [-1, 1]) {
-    const tail = mesh(new RoundedBoxGeometry(0.034, 0.135, 0.011, 2, 0.005), materials.belt, torso)
-    tail.position.set(side * 0.032, 0.036, knot.z + 0.028)
+    const tail = mesh(new RoundedBoxGeometry(0.042, 0.175, 0.013, 2, 0.005), materials.belt, torso)
+    tail.position.set(side * 0.04, 0.02, knot.z + 0.032)
     tail.rotation.set(-0.12, 0, side * 0.3)
     if (side === 1) {
       // The rank bar near the end of one tail, with its stripes.
-      mesh(new RoundedBoxGeometry(0.037, 0.052, 0.015, 2, 0.004), materials.bar, tail).position.y = -0.028
-      for (const y of [-0.04, -0.028]) mesh(new THREE.BoxGeometry(0.038, 0.005, 0.0165), materials.stripe, tail).position.y = y
+      mesh(new RoundedBoxGeometry(0.045, 0.058, 0.017, 2, 0.004), materials.bar, tail).position.y = -0.045
+      for (const y of [-0.058, -0.045]) mesh(new THREE.BoxGeometry(0.046, 0.006, 0.0185), materials.stripe, tail).position.y = y
     }
   }
 

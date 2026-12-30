@@ -197,8 +197,8 @@ export function skinned(geometry: THREE.BufferGeometry, material: THREE.Material
 
 /** Half widths of the jacketed trunk at each height, from its hem to the base of the neck. */
 const TRUNK: [number, number][] = [
-  [-0.035, 0.128], [0.03, 0.15], [0.09, 0.128], [0.16, 0.118], [0.27, 0.132],
-  [0.39, 0.163], [0.48, 0.15], [0.54, 0.085], [0.565, 0.03],
+  [-0.035, 0.132], [0.03, 0.153], [0.09, 0.14], [0.16, 0.142], [0.27, 0.148],
+  [0.39, 0.162], [0.48, 0.148], [0.54, 0.085], [0.565, 0.03],
 ]
 const WIDE = 1.18
 const DEEP = 0.76
@@ -232,13 +232,14 @@ const body = blend(0.035, [
   trunk,
   seat,
   // Across the shoulders, then up the slope to the neck.
-  bone([-0.168, 0.468, 0], [0.168, 0.468, 0], 0.064, 0.064, 0.95),
+  bone([0, 0.47, 0], [-0.172, 0.452, 0], 0.07, 0.05, 0.95),
+  bone([0, 0.47, 0], [0.172, 0.452, 0], 0.07, 0.05, 0.95),
   bone([-0.145, 0.488, -0.01], [-0.035, 0.54, -0.012], 0.046, 0.044),
   bone([0.145, 0.488, -0.01], [0.035, 0.54, -0.012], 0.046, 0.044),
 ])
 
 /** Cloth creasing where the jacket is gathered under the belt. */
-const jacket: Field = (p) => body(p) + 0.0022 * Math.sin(p.y * 150 + Math.sin(p.x * 34) * 2.2) * Math.exp(-(((p.y - 0.17) / 0.055) ** 2))
+const jacket: Field = (p) => body(p) + 0.0036 * Math.sin(p.y * 120 + Math.sin(p.x * 34) * 2.2) * Math.exp(-(((p.y - 0.19) / 0.08) ** 2))
 
 export const jacketGeometry = () =>
   once('jacket', () => {

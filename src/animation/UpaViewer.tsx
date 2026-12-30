@@ -72,8 +72,8 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
     controls.maxDistance = 6
 
 
-    const moveYou = mannequin(scene, { gi: 0x2447c4, trim: 0x1b3698, belt: 0x6d2f96, skin: 0xc98f6b, hair: 0x1f1611 })
-    const moveOpponent = mannequin(scene, { gi: 0xe4e2da, trim: 0xbab6aa, belt: 0x1f57c9, skin: 0x9a684a, hair: 0x14100d })
+    const moveYou = mannequin(scene, { gi: 0x2447c4, trim: 0x2040b0, belt: 0x6d2f96, skin: 0xc98f6b, hair: 0x1f1611 })
+    const moveOpponent = mannequin(scene, { gi: 0xdedacd, trim: 0xd2cec2, belt: 0x1f57c9, skin: 0x9a684a, hair: 0x14100d })
 
     const resize = new ResizeObserver(() => {
       const { clientWidth: w, clientHeight: h } = element
