@@ -17,6 +17,7 @@ interface Props {
   onTurn: (degrees: number) => void
   onAdjust: (end: End, kind: 'twist' | 'flex', degrees: number) => void
   onFoot: (end: End, alive: boolean) => void
+  onFlip: (side: 'l' | 'r') => void
   onUndo: () => void
   onReset: () => void
   onExport: () => void
@@ -65,6 +66,9 @@ export function EditorPanel(props: Props) {
           <button className="secondary" onClick={() => props.onFoot(end, true)}>{t('editor.footAlive')}</button>
           <button className="secondary" onClick={() => props.onFoot(end, false)}>{t('editor.footDead')}</button>
         </div>
+      )}
+      {(end === 'l' || end === 'r') && (
+        <button className="secondary" onClick={() => props.onFlip(end)}>{t('editor.flip')}</button>
       )}
       <div className="steps" role="status">
         <strong>{props.issues.length ? t('editor.problems') : t('editor.ok')}</strong>

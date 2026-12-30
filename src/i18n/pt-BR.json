@@ -80,7 +80,7 @@
   "editor": {
     "open": "Editar poses",
     "title": "Editor de poses",
-    "hint": "Arraste os pontos (azul claro: você; laranja: oponente). Arraste o fundo para girar a câmera. Solte uma mão sobre o punho ou cotovelo do outro para segurar. Arraste um ombro para torcer e inclinar o tronco; para girar o braço no ombro, arraste o cotovelo.",
+    "hint": "Arraste os pontos (azul claro: você; laranja: oponente). Arraste o fundo para girar a câmera. Solte uma mão sobre o punho ou cotovelo do outro para segurar. Arraste um ombro para torcer e inclinar o tronco; para girar o braço no ombro, arraste o cotovelo. Ao pegar um ponto aparecem 3 eixos: arraste uma seta para mover só naquela direção.",
     "step": "Fase",
     "turn": "Girar tronco",
     "undo": "Desfazer",
@@ -128,6 +128,7 @@
       "flexMore": "Apontar os dedos"
     },
     "footAlive": "Pé vivo",
-    "footDead": "Pé morto"
+    "footDead": "Pé morto",
+    "flip": "Virar a pegada"
   }
 }

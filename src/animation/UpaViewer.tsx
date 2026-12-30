@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import * as THREE from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { drag, issues, loadFrames, saveFrames, adjust, setFoot, turn, type Who } from './editor'
+import { drag, issues, loadFrames, saveFrames, adjust, flipGrip, setFoot, turn, type Who } from './editor'
 import { EditorPanel } from './EditorPanel'
 import { jointHandles } from './handles'
 import { mannequin } from './mannequin'
@@ -229,6 +229,7 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
             onTurn={(degrees) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: turn(f[selected], degrees) } : f)))}
             onAdjust={(end, kind, degrees) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: adjust(f[selected], end, kind, degrees) } : f)))}
             onFoot={(end, alive) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: setFoot(f[selected], end, alive) } : f)))}
+            onFlip={(side) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: flipGrip(f[selected], side) } : f)))}
             onUndo={() => {
               setFrames(history[history.length - 1])
               setHistory(history.slice(0, -1))

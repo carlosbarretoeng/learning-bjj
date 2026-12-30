@@ -14,7 +14,8 @@ export type Limb = 'Shoulder' | 'Elbow' | 'Wrist' | 'Hip' | 'Knee' | 'Ankle'
 export type Joint = 'pelvis' | 'chest' | 'head' | `${Side}${Limb}`
 export type Joints = Record<Joint, Vec>
 export type Grips = Partial<Record<Side, Joint>>
-export type GripChange = { from: Grips; to: Grips; t: number }
+export type Flips = Partial<Record<Side, boolean>>
+export type GripChange = { from: Grips; to: Grips; t: number; flip: { from: Flips; to: Flips } }
 
 /** A fixed point, or a joint of the opponent (a grip). */
 export type Target = Vec | Joint
@@ -41,6 +42,9 @@ export interface Pose {
   rFootTwist?: number
   lFootFlex?: number
   rFootFlex?: number
+  /** Put a gripping hand on the other side of the limb. */
+  lFlip?: boolean
+  rFlip?: boolean
 }
 
 export type End = `${Side}${'' | 'Foot'}`
@@ -133,7 +137,13 @@ export function sample(frames: Frame[], time: number) {
     l: typeof pose.lHand === 'string' ? pose.lHand : undefined,
     r: typeof pose.rHand === 'string' ? pose.rHand : undefined,
   })
-  const grips = (who: keyof Frame) => ({ from: held(frames[i][who]), to: held(frames[i + 1][who]), t })
+  const flips = (pose: Pose): Flips => ({ l: pose.lFlip, r: pose.rFlip })
+  const grips = (who: keyof Frame) => ({
+    from: held(frames[i][who]),
+    to: held(frames[i + 1][who]),
+    t,
+    flip: { from: flips(frames[i][who]), to: flips(frames[i + 1][who]) },
+  })
   const angles = (who: keyof Frame) => {
     const at = (key: `${End}${'Twist' | 'Flex'}`) => {
       const from = frames[i][who][key] ?? 0

@@ -56,6 +56,10 @@ export function setFoot(pose: Pose, end: End, alive: boolean): Pose {
   return { ...pose, [`${end}Flex`]: alive ? -30 : 40 }
 }
 
+export function flipGrip(pose: Pose, side: 'l' | 'r'): Pose {
+  return { ...pose, [`${side}Flip`]: !pose[`${side}Flip`] }
+}
+
 /** Turns a fighter around their own spine (rolling onto one side). */
 export function turn(pose: Pose, degrees: number): Pose {
   const l = length(pose.spine) || 1

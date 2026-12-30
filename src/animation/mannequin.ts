@@ -168,7 +168,7 @@ export function mannequin(scene: THREE.Scene, look: Look) {
       const wrist = at(`${s}Wrist`)
       const forearm = wrist.clone().sub(at(`${s}Elbow`)).normalize()
       /** Where the hand goes when it holds `held`, or when it is free. */
-      const place = (held: Joint | undefined) => {
+      const place = (held: Joint | undefined, flip?: boolean) => {
         if (!held) {
           aim(hand.group, forearm, Math.abs(forearm.y) > 0.9 ? front : UP)
           return { position: wrist.clone(), turn: hand.group.quaternion.clone() }
@@ -188,6 +188,7 @@ export function mannequin(scene: THREE.Scene, look: Look) {
       const thumb = fingers.clone().cross(away).multiplyScalar(s === 'r' ? -1 : 1)
       const reach = wrist.clone().sub(centre).normalize()
       if (thumb.dot(thumbUp) + 0.4 * away.dot(reach) < 0) away.negate()
+      if (flip) away.negate()
       const knuckles = centre.clone().addScaledVector(away, radiusAt(held) + 0.016)
       hand.group.position.copy(knuckles).addScaledVector(fingers, -0.045)
       // Keep the wrist within a bend a real one can make.
@@ -199,8 +200,8 @@ export function mannequin(scene: THREE.Scene, look: Look) {
         aim(hand.group, fingers, away)
         return { position: hand.group.position.clone(), turn: hand.group.quaternion.clone() }
       }
-      const before = place(grips.from[s])
-      const after = place(grips.to[s])
+      const before = place(grips.from[s], grips.flip.from[s])
+      const after = place(grips.to[s], grips.flip.to[s])
       hand.group.position.copy(before.position).lerp(after.position, grips.t)
       hand.group.quaternion.copy(before.turn).slerp(after.turn, grips.t)
       // The forearm is drawn to where the hand actually is.
