@@ -177,7 +177,13 @@ export function mannequin(scene: THREE.Scene, look: Look) {
         // The hand carries on from the forearm, across the limb; the fingers do the wrapping.
         const fingers = forearm.clone().addScaledVector(axis, -forearm.dot(axis)).normalize()
         const away = fingers.clone().cross(axis).normalize()
-        if (away.dot(wrist.clone().sub(centre)) < 0) away.negate()
+        // Either side of the limb would do; take the one that twists the forearm least.
+        // Untwisted, the thumb points the way the elbow folds (towards the shoulder).
+        const thumbUp = at(`${s}Shoulder`).sub(at(`${s}Elbow`))
+        thumbUp.addScaledVector(forearm, -thumbUp.dot(forearm)).normalize()
+        const thumb = fingers.clone().cross(away).multiplyScalar(s === 'r' ? -1 : 1)
+        const reach = wrist.clone().sub(centre).normalize()
+        if (thumb.dot(thumbUp) + 0.4 * away.dot(reach) < 0) away.negate()
         const knuckles = centre.clone().addScaledVector(away, radiusAt(held) + 0.016)
         hand.group.position.copy(knuckles).addScaledVector(fingers, -0.045)
         // Keep the wrist within a bend a real one can make.
