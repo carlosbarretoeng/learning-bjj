@@ -60,7 +60,7 @@ export function EditorPanel(props: Props) {
         <select value={props.step} onChange={(e) => props.onStep(Number(e.target.value))}>
           {props.frames.map((f, i) => (
             <option key={i} value={i}>
-              {f.tween ? t('editor.between', { step: f.step + 1 }) : `${f.step + 1}. ${props.steps[f.step].title}`}
+              {f.tween ? `↳ ${f.step}.${i - props.frames.slice(0, i).map((other) => other.tween).lastIndexOf(false)}` : `${f.step + 1}. ${props.steps[f.step].title}`}
             </option>
           ))}
         </select>
