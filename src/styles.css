@@ -1,0 +1,41 @@
+:root { font-family: system-ui, sans-serif; color-scheme: light dark; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 640px; margin: 0 auto; padding: 16px; }
+header { position: sticky; top: 0; background: Canvas; padding: 8px 0; }
+header h1 { margin: 0 0 8px; }
+h2 { font-size: 1.1rem; margin: 20px 0 8px; }
+a { color: #6d86ff; }
+.technique { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px; border: 1px solid #8886; border-radius: 8px; color: inherit; text-decoration: none; }
+.technique.soon { opacity: 0.55; }
+.technique small { opacity: 0.7; white-space: nowrap; }
+input, button { font: inherit; padding: 10px; border-radius: 8px; border: 1px solid #8886; width: 100%; }
+button { background: #1d4ed8; color: #fff; cursor: pointer; }
+button.secondary { background: transparent; color: inherit; }
+.row { display: flex; gap: 8px; }
+ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.viewer { position: fixed; inset: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: minmax(0, 1fr); background: Canvas; }
+.viewer h2, .viewer p { margin: 0; }
+.stage { min-width: 0; min-height: 0; overflow: hidden; touch-action: none; background: #05070b; }
+.stage canvas { display: block; }
+p.stage { padding: 16px; color: #fff; }
+.panel { display: flex; flex-direction: column; gap: 10px; padding: 12px; min-height: 0; border-left: 1px solid #8886; }
+.panel h2 { font-size: 1.15rem; }
+.steps { flex: 1; min-height: 0; overflow-y: auto; margin: 0; gap: 6px; list-style: none; padding: 0; display: grid; align-content: start; }
+button.step { display: grid; gap: 4px; text-align: left; background: transparent; color: inherit; font-size: 0.9rem; }
+button.step span { opacity: 0.75; }
+button.step[aria-current] { border-color: #4f63ff; background: #4f63ff26; }
+.controls { display: grid; gap: 8px; }
+.hint { font-size: 0.85rem; opacity: 0.75; }
+div.steps { font-size: 0.9rem; }
+select { font: inherit; padding: 8px; border-radius: 8px; width: 100%; }
+label { display: grid; gap: 4px; }
+button:disabled { opacity: 0.5; cursor: default; }
+.controls button { padding: 8px; }
+@media (max-width: 700px) {
+  .viewer { grid-template-columns: minmax(0, 1fr); grid-template-rows: 55% minmax(0, 1fr); }
+  .panel { border-left: 0; border-top: 1px solid #8886; }
+}
+.legend { display: flex; gap: 16px; }
+.you { color: #4f63ff; }
+.opponent { color: #8b919b; }

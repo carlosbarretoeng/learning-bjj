@@ -1,0 +1,107 @@
+/** Pure logic behind the pose editor: dragging joints, warnings and saved poses. */
+import { armAngles, armInTorso, legAngles, LEG_LIMITS, LIMITS } from './anatomy'
+import { add, length, sample, scale, sub, type Frame, type Joint, type Joints, type Pose, type Side, type Vec } from './rig'
+
+export type Who = keyof Frame
+export const HANDLES = [
+  'lWrist', 'rWrist', 'lElbow', 'rElbow', 'lAnkle', 'rAnkle', 'lKnee', 'rKnee', 'pelvis', 'chest',
+] as const satisfies readonly Joint[]
+export type Handle = (typeof HANDLES)[number]
+
+/** A hand dropped this close to the other body's wrist or elbow holds it. */
+const SNAP = 0.12
+const round = (v: Vec) => v.map((x) => Math.round(x * 1000) / 1000) as Vec
+
+export function drag(pose: Pose, handle: Handle, point: Vec, joints: Joints, other: Joints): Pose {
+  const side = handle[0] as Side
+  if (handle === 'pelvis') return { ...pose, pelvis: round(point) }
+  if (handle === 'chest') return { ...pose, spine: round(sub(point, pose.pelvis)) }
+  if (handle.endsWith('Ankle')) return { ...pose, [`${side}Foot`]: round(point) }
+  if (handle.endsWith('Wrist')) {
+    const grip = (['lWrist', 'rWrist', 'lElbow', 'rElbow'] as const).find((j) => length(sub(other[j], point)) < SNAP)
+    return { ...pose, [`${side}Hand`]: grip ?? round(point) }
+  }
+  // Elbows and knees only choose which way the limb bends.
+  const root = joints[handle.endsWith('Elbow') ? (`${side}Shoulder` as Joint) : `${side}Hip` as Joint]
+  const end = joints[handle.endsWith('Elbow') ? (`${side}Wrist` as Joint) : `${side}Ankle` as Joint]
+  return { ...pose, [handle]: round(sub(point, scale(add(root, end), 0.5))) }
+}
+
+/** Turns a fighter around their own spine (rolling onto one side). */
+export function turn(pose: Pose, degrees: number): Pose {
+  const l = length(pose.spine) || 1
+  const [x, y, z] = scale(pose.spine, 1 / l)
+  const [a, b, c] = pose.front
+  const cos = Math.cos((degrees * Math.PI) / 180)
+  const sin = Math.sin((degrees * Math.PI) / 180)
+  const along = (x * a + y * b + z * c) * (1 - cos)
+  return {
+    ...pose,
+    front: round([
+      a * cos + (y * c - z * b) * sin + x * along,
+      b * cos + (z * a - x * c) * sin + y * along,
+      c * cos + (x * b - y * a) * sin + z * along,
+    ]),
+  }
+}
+
+export interface Issue {
+  who: Who
+  part: 'lArm' | 'rArm' | 'lLeg' | 'rLeg' | 'body'
+  problem: 'twisted' | 'overBent' | 'behind' | 'across' | 'inTorso' | 'belowMat'
+}
+
+export function issues(frames: Frame[], step: number): Issue[] {
+  const solved = sample(frames, step)
+  return (['you', 'opponent'] as const).flatMap((who) => {
+    const joints = solved[who]
+    const found: Issue[] = []
+    for (const side of ['l', 'r'] as const) {
+      const arm = armAngles(joints, side)
+      const leg = legAngles(joints, side)
+      const report = (part: Issue['part'], problem: Issue['problem'], bad: boolean) => bad && found.push({ who, part, problem })
+      report(`${side}Arm`, 'twisted', arm.rotation > LIMITS.rotation)
+      report(`${side}Arm`, 'overBent', arm.flexion > LIMITS.flexion)
+      report(`${side}Arm`, 'behind', arm.behind > LIMITS.behind)
+      report(`${side}Arm`, 'across', arm.across > LIMITS.across)
+      report(`${side}Arm`, 'inTorso', armInTorso(joints, side, joints) > 0.1)
+      report(`${side}Leg`, 'overBent', leg.hip < LEG_LIMITS.hip || leg.knee > LEG_LIMITS.knee)
+      report(`${side}Leg`, 'behind', leg.behind > LEG_LIMITS.behind)
+      report(`${side}Leg`, 'across', leg.across > LEG_LIMITS.across)
+    }
+    if (Object.values(joints).some((p) => p[1] < 0)) found.push({ who, part: 'body', problem: 'belowMat' })
+    return found
+  })
+}
+
+const KEY = 'learning-bjj:poses:upa'
+const isVec = (v: unknown) => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n))
+const isPose = (p: unknown) =>
+  typeof p === 'object' && p !== null &&
+  ['pelvis', 'spine', 'front', 'lFoot', 'rFoot', 'lElbow', 'rElbow', 'lKnee', 'rKnee'].every((k) => isVec((p as Record<string, unknown>)[k])) &&
+  ['lHand', 'rHand'].every((k) => {
+    const hand = (p as Record<string, unknown>)[k]
+    return isVec(hand) || (HANDLES as readonly unknown[]).includes(hand)
+  })
+
+export const validFrames = (data: unknown, count: number): data is Frame[] =>
+  Array.isArray(data) && data.length === count && data.every((f) => isPose(f?.you) && isPose(f?.opponent))
+
+/** Same layout as the checked-in file: one fighter per line, so diffs stay readable. */
+export const formatFrames = (frames: Frame[]) =>
+  `[\n${frames.map((f) => `  {"you":${JSON.stringify(f.you)},\n   "opponent":${JSON.stringify(f.opponent)}}`).join(',\n')}\n]\n`
+
+/** Saved poses, or the built-in ones when there are none or they no longer fit. */
+export function loadFrames(fallback: Frame[], storage: Pick<Storage, 'getItem'> = localStorage): Frame[] {
+  try {
+    const data: unknown = JSON.parse(storage.getItem(KEY) ?? 'null')
+    return validFrames(data, fallback.length) ? data : fallback
+  } catch {
+    return fallback
+  }
+}
+
+export function saveFrames(frames: Frame[] | null, storage: Pick<Storage, 'setItem' | 'removeItem'> = localStorage) {
+  if (frames) storage.setItem(KEY, JSON.stringify(frames))
+  else storage.removeItem(KEY)
+}

@@ -1,0 +1,272 @@
+import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import * as THREE from 'three'
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { drag, issues, loadFrames, saveFrames, turn, type Who } from './editor'
+import { EditorPanel } from './EditorPanel'
+import { jointHandles } from './handles'
+import { mannequin } from './mannequin'
+import { sample } from './rig'
+import { upa } from './upa'
+
+const END = upa.length - 1
+/** Seconds per step at normal speed, including a pause to read the caption. */
+const STEP = 1.6
+const HOLD = 0.35
+
+export default function UpaViewer({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation()
+  const host = useRef<HTMLDivElement>(null)
+  const clock = useRef({ time: 0, playing: true, speed: 0.5, hold: HOLD })
+  const [ui, setUi] = useState({ time: 0, playing: true, speed: 0.5 })
+  const [failed, setFailed] = useState(false)
+  const current = useRef<HTMLButtonElement>(null)
+  const [frames, setFrames] = useState(() => loadFrames(upa))
+  const [editing, setEditing] = useState(false)
+  const [selected, setSelected] = useState<Who>('you')
+  const [history, setHistory] = useState<typeof frames[]>([])
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [saved, setSaved] = useState<typeof frames | null>(null)
+  // The render loop and pointer handlers read the latest values from here.
+  const live = useRef({ frames, editing, dirty: true })
+  live.current.frames = frames
+  live.current.editing = editing
+
+  const update = (patch: Partial<typeof clock.current>) => {
+    Object.assign(clock.current, patch)
+    const { time, playing, speed } = clock.current
+    setUi({ time, playing, speed })
+  }
+
+  useEffect(() => {
+    const element = host.current!
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    } catch {
+      setFailed(true)
+      return
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    renderer.shadowMap.enabled = true
+    element.appendChild(renderer.domElement)
+
+    const scene = new THREE.Scene()
+    scene.background = new THREE.Color(0x05070b)
+    scene.fog = new THREE.Fog(0x05070b, 3.5, 8)
+    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1a2030, 1.9))
+    const sun = new THREE.DirectionalLight(0xffffff, 2)
+    sun.position.set(1, 3, 2)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(1024, 1024)
+    sun.shadow.normalBias = 0.008
+    Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2 })
+    // Cool lights from behind outline the bodies against the dark studio.
+    for (const x of [-3, 3]) {
+      const rim = new THREE.DirectionalLight(0x33c8ff, 2.6)
+      rim.position.set(x, 1.2, -2)
+      scene.add(rim)
+    }
+    // Glossy floor: a mirror seen through a dark, mostly opaque sheet.
+    const mirror = new Reflector(new THREE.PlaneGeometry(20, 20), { textureWidth: 512, textureHeight: 512 })
+    mirror.rotation.x = -Math.PI / 2
+    mirror.position.y = 0.012
+    const gloss = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0x07090e, roughness: 1, transparent: true, opacity: 0.82 }))
+    gloss.rotation.x = -Math.PI / 2
+    gloss.position.y = 0.017
+    gloss.receiveShadow = true
+    scene.add(sun, mirror, gloss)
+
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 30)
+    camera.position.set(1.05, 1.3, 1.55)
+    const controls = new OrbitControls(camera, renderer.domElement)
+    controls.target.set(-0.1, 0.3, -0.4)
+    controls.maxPolarAngle = Math.PI / 2 - 0.05
+    controls.minDistance = 0.8
+    controls.maxDistance = 6
+
+
+    const moveYou = mannequin(scene, { shirt: 0x2b3fe0, shorts: 0x15171c, skin: 0xe8eaee })
+    const moveOpponent = mannequin(scene, { shirt: 0x858b95, shorts: 0x15171c, skin: 0x3b404a })
+
+    const resize = new ResizeObserver(() => {
+      const { clientWidth: w, clientHeight: h } = element
+      renderer.setSize(w, h)
+      camera.aspect = w / h
+      camera.zoom = Math.min(1, camera.aspect / 1.3) // keep the whole roll visible on narrow screens
+      camera.updateProjectionMatrix()
+    })
+    resize.observe(element)
+
+    const handles = jointHandles(scene, camera, renderer.domElement, controls, {
+      start: (who) => {
+        setSelected(who)
+        setHistory((h) => [...h.slice(-49), live.current.frames])
+      },
+      move: (who, handle, point) => {
+        const step = Math.round(clock.current.time)
+        const solved = sample(live.current.frames, step)
+        const other = who === 'you' ? solved.opponent : solved.you
+        const next = live.current.frames.map((frame, i) => (i === step ? { ...frame, [who]: drag(frame[who], handle, point, solved[who], other) } : frame))
+        live.current.frames = next
+        live.current.dirty = true
+        setFrames(next)
+      },
+    })
+
+    let last = performance.now()
+    let shown = -1
+    renderer.setAnimationLoop((now) => {
+      const dt = Math.min((now - last) / 1000, 0.1) * clock.current.speed
+      last = now
+      const c = clock.current
+      if (c.playing) {
+        if (c.hold > 0) c.hold -= dt
+        else {
+          const next = Math.min(c.time + dt / STEP, Math.floor(c.time) + 1, END)
+          if (c.time >= END) update({ time: 0, hold: HOLD })
+          else update({ time: next, hold: Number.isInteger(next) ? HOLD : 0 })
+        }
+      }
+      if (shown !== c.time || live.current.dirty) {
+        shown = c.time
+        live.current.dirty = false
+        const { you, opponent, grips } = sample(live.current.frames, shown)
+        handles.update({ you, opponent }, live.current.editing)
+        moveYou(you, opponent, grips.you)
+        moveOpponent(opponent, you, grips.opponent)
+      }
+      controls.update()
+      renderer.render(scene, camera)
+    })
+
+    return () => {
+      renderer.setAnimationLoop(null)
+      resize.disconnect()
+      controls.dispose()
+      handles.dispose()
+      scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose()
+          object.material.dispose()
+        }
+      })
+      mirror.dispose()
+      renderer.dispose()
+      renderer.domElement.remove()
+    }
+  }, [])
+
+  // While moving towards a step, its caption is already on screen.
+  const step = Math.ceil(ui.time)
+  const captions = t('upa.steps', { returnObjects: true }) as { title: string; detail: string }[]
+
+  // Keep the current step visible when the list is taller than the panel.
+  useEffect(() => {
+    current.current?.scrollIntoView({ block: 'nearest' })
+  }, [step])
+
+  const goTo = (time: number) => update({ time, playing: false, hold: 0 })
+
+  useEffect(() => {
+    live.current.dirty = true
+  }, [frames, editing])
+
+  // A draft survives reloads until it is saved for good.
+  useEffect(() => {
+    try {
+      saveFrames(frames === upa ? null : frames)
+    } catch {
+      setSaveFailed(true)
+    }
+  }, [frames])
+
+  async function save() {
+    try {
+      if (import.meta.env.DEV) {
+        const reply = await fetch('/__poses/upa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(frames) })
+        if (!reply.ok) throw new Error(String(reply.status))
+        // The project file is now the source; a leftover draft would hide later changes to it.
+        saveFrames(null)
+      } else saveFrames(frames)
+      setSaved(frames)
+      setSaveFailed(false)
+    } catch {
+      setSaveFailed(true)
+    }
+  }
+
+  function change(next: typeof frames) {
+    setHistory((h) => [...h.slice(-49), frames])
+    setFrames(next)
+  }
+
+  function download() {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(frames, null, 1)], { type: 'application/json' }))
+    link.download = 'upa.json'
+    link.click()
+    URL.revokeObjectURL(link.href)
+  }
+
+  return (
+    <section className="viewer">
+      {failed ? <p role="alert" className="stage">{t('upa.noWebgl')}</p> : <div ref={host} className="stage" />}
+      <aside className="panel">
+        {editing ? (
+          <EditorPanel
+            step={Math.round(ui.time)}
+            steps={captions}
+            selected={selected}
+            issues={issues(frames, Math.round(ui.time))}
+            canUndo={history.length > 0}
+            saveFailed={saveFailed}
+            saved={saved === frames}
+            onSave={save}
+            onStep={goTo}
+            onSelect={setSelected}
+            onTurn={(degrees) => change(frames.map((f, i) => (i === Math.round(ui.time) ? { ...f, [selected]: turn(f[selected], degrees) } : f)))}
+            onUndo={() => {
+              setFrames(history[history.length - 1])
+              setHistory(history.slice(0, -1))
+            }}
+            onReset={() => window.confirm(t('editor.confirmReset')) && change(upa)}
+            onExport={download}
+            onDone={() => setEditing(false)}
+          />
+        ) : (
+          <>
+        <button className="secondary" onClick={onClose}>{t('actions.back')}</button>
+        <h2>{t('upa.title')}</h2>
+        <p className="legend"><span className="you">● {t('upa.you')}</span> <span className="opponent">● {t('upa.opponent')}</span></p>
+        <ol className="steps">
+          {captions.map((caption, index) => (
+            <li key={caption.title}>
+              <button ref={index === step ? current : undefined} className="step" aria-current={index === step ? 'step' : undefined} onClick={() => goTo(index)}>
+                <strong>{index + 1}. {caption.title}</strong>
+                <span>{caption.detail}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <div className="controls">
+          <input type="range" aria-label={t('upa.timeline')} min={0} max={END} step={0.01} value={ui.time} onChange={(e) => goTo(Number(e.target.value))} />
+          <div className="row">
+            <button className="secondary" onClick={() => goTo(Math.max(Math.ceil(ui.time) - 1, 0))}>{t('upa.previous')}</button>
+            <button onClick={() => update({ playing: !ui.playing })}>{t(ui.playing ? 'upa.pause' : 'upa.play')}</button>
+            <button className="secondary" onClick={() => goTo(Math.min(Math.floor(ui.time) + 1, END))}>{t('upa.next')}</button>
+          </div>
+          <div className="row">
+            {[0.25, 0.5, 1].map((speed) => (
+              <button key={speed} className={ui.speed === speed ? '' : 'secondary'} aria-pressed={ui.speed === speed} onClick={() => update({ speed })}>{speed.toLocaleString('pt-BR')}×</button>
+            ))}
+          </div>
+        </div>
+        <button className="secondary" onClick={() => { goTo(Math.round(ui.time)); setEditing(true) }}>{t('editor.open')}</button>
+          </>
+        )}
+      </aside>
+    </section>
+  )
+}

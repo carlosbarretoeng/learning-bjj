@@ -1,0 +1,112 @@
+{
+  "app": {
+    "title": "Learning BJJ"
+  },
+  "actions": {
+    "back": "Voltar"
+  },
+  "home": {
+    "search": "Buscar golpe",
+    "empty": "Nenhum golpe encontrado.",
+    "watch": "Ver em 3D",
+    "soon": "Em breve"
+  },
+  "category": {
+    "escape": "Saídas",
+    "sweep": "Raspagens",
+    "pass": "Passagens de guarda",
+    "submission": "Finalizações",
+    "takedown": "Quedas"
+  },
+  "technique": {
+    "upa": "Saída de montada com upa",
+    "elbowKnee": "Saída de montada com cotovelo e joelho",
+    "sideControlEscape": "Reposição de guarda dos cem quilos",
+    "backEscape": "Saída das costas",
+    "scissorSweep": "Raspagem de tesoura",
+    "hipBump": "Raspagem de quadril",
+    "pendulumSweep": "Raspagem de pêndulo",
+    "toreando": "Toreando",
+    "kneeSlice": "Passagem de joelho",
+    "doubleUnder": "Passagem por baixo das duas pernas",
+    "armbar": "Armlock",
+    "triangle": "Triângulo",
+    "kimura": "Kimura",
+    "guillotine": "Guilhotina",
+    "rearNakedChoke": "Mata-leão",
+    "crossCollarChoke": "Estrangulamento cruzado de lapela",
+    "doubleLeg": "Double leg",
+    "singleLeg": "Single leg",
+    "osotoGari": "Osoto gari"
+  },
+  "upa": {
+    "title": "Saída de montada com upa",
+    "you": "Você",
+    "opponent": "Oponente",
+    "previous": "Anterior",
+    "next": "Próximo",
+    "play": "Reproduzir",
+    "pause": "Pausar",
+    "timeline": "Linha do tempo",
+    "loading": "Carregando…",
+    "noWebgl": "Este navegador não conseguiu abrir o 3D.",
+    "steps": [
+      {
+        "title": "Montada",
+        "detail": "Cotovelos junto ao corpo, mãos protegendo o pescoço, pés plantados perto do quadril."
+      },
+      {
+        "title": "Prenda o braço",
+        "detail": "Escolha um braço dele e segure com as duas mãos: uma no punho, outra perto do cotovelo. Cole o braço no seu peito."
+      },
+      {
+        "title": "Prenda o pé",
+        "detail": "Passe o seu pé por fora do pé do mesmo lado do braço preso, para que ele não consiga apoiar."
+      },
+      {
+        "title": "Faça a ponte",
+        "detail": "Suba o quadril com força, na direção do seu ombro, jogando o peso dele para a frente."
+      },
+      {
+        "title": "Vire",
+        "detail": "Gire por cima do ombro para o lado do braço e do pé presos."
+      },
+      {
+        "title": "Termine na guarda",
+        "detail": "Caia por cima, de joelhos, dentro da guarda dele. Levante a postura."
+      }
+    ]
+  },
+  "editor": {
+    "open": "Editar poses",
+    "title": "Editor de poses",
+    "hint": "Arraste os pontos (azul claro: você; laranja: oponente). Arraste o fundo para girar a câmera. Solte uma mão sobre o punho ou cotovelo do outro para segurar.",
+    "step": "Fase",
+    "turn": "Girar tronco",
+    "undo": "Desfazer",
+    "reset": "Restaurar",
+    "export": "Exportar arquivo",
+    "done": "Ver animação",
+    "confirmReset": "Descartar todas as suas alterações nas poses?",
+    "ok": "Nenhuma posição impossível nesta fase.",
+    "problems": "Ajuste estas posições:",
+    "saveError": "Não foi possível salvar.",
+    "part": {
+      "lArm": "braço esquerdo",
+      "rArm": "braço direito",
+      "lLeg": "perna esquerda",
+      "rLeg": "perna direita",
+      "body": "corpo"
+    },
+    "problem": {
+      "twisted": "ombro torcido",
+      "overBent": "dobrado demais",
+      "behind": "jogado para trás demais",
+      "across": "cruzando o corpo demais",
+      "inTorso": "atravessando o tronco",
+      "belowMat": "abaixo do tatame"
+    },
+    "save": "Salvar",
+    "saved": "Salvo ✓"
+  }
+}
