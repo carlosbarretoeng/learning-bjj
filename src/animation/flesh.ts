@@ -48,6 +48,11 @@ function surface(field: Field, min: [number, number, number], max: [number, numb
     return new THREE.Vector3(d(step, 0, 0) - d(-step, 0, 0), d(0, step, 0) - d(0, -step, 0), d(0, 0, step) - d(0, 0, -step)).normalize()
   }
   for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
+    const first = at(x, y, z)
+    const row = nx * ny
+    const inside = +(values[first] < 0) + +(values[first + 1] < 0) + +(values[first + nx] < 0) + +(values[first + nx + 1] < 0)
+      + +(values[first + row] < 0) + +(values[first + row + 1] < 0) + +(values[first + row + nx] < 0) + +(values[first + row + nx + 1] < 0)
+    if (inside === 0 || inside === 8) continue
     const sum = new THREE.Vector3()
     let crossings = 0
     for (let corner = 0; corner < 8; corner++) {
@@ -82,6 +87,9 @@ function surface(field: Field, min: [number, number, number], max: [number, numb
     else index.push(a, c, b)
   }
   for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    const first = at(x, y, z)
+    const sign = values[first] < 0
+    if ((x + 1 >= nx || values[first + 1] < 0 === sign) && (y + 1 >= ny || values[first + nx] < 0 === sign) && (z + 1 >= nz || values[first + nx * ny] < 0 === sign)) continue
     const here = [x, y, z]
     for (let axis = 0; axis < 3; axis++) {
       const u = (axis + 1) % 3
@@ -439,4 +447,35 @@ export const skirtGeometry = (hem = false) =>
       })
     })
     return sheet(rows)
+  })
+
+/**
+ * One whole sleeve for an arm bent by `degrees`: shoulder at the origin, upper arm along +x, the
+ * forearm turning towards +y. Being a single surface it has no rim or joint to show, and as its
+ * shape depends only on the bend, each one is made once and then just placed.
+ */
+export const sleeveGeometry = (upper: number, forearm: number, degrees: number) =>
+  once(`sleeve${upper},${forearm},${degrees}`, () => {
+    const angle = THREE.MathUtils.degToRad(degrees)
+    const along = new THREE.Vector3(Math.cos(angle), Math.sin(angle), 0)
+    const elbow = new THREE.Vector3(upper, 0, 0)
+    const wrist = elbow.clone().addScaledVector(along, forearm * 0.77)
+    // It starts thin, well inside the jacket, and stops square under the cuff.
+    const arm = blend(0.03, [
+      bone([upper * 0.28, 0, 0], elbow.toArray(), 0.042, 0.064),
+      bone(elbow.toArray(), wrist.clone().addScaledVector(along, 0.05).toArray(), 0.064, 0.055),
+    ])
+    const field: Field = (p) => Math.max(arm(p), p.clone().sub(wrist).dot(along))
+    const reach = 0.08
+    const min: [number, number, number] = [Math.min(upper * 0.28, wrist.x) - reach, -reach, -reach]
+    const max: [number, number, number] = [Math.max(upper, wrist.x) + reach, Math.max(0, wrist.y) + reach, reach]
+    const geometry = surface(field, min, max, 0.0095)
+    const position = geometry.getAttribute('position')
+    const uv = new Float32Array(position.count * 2)
+    for (let i = 0; i < position.count; i++) {
+      uv[i * 2] = (position.getX(i) + position.getZ(i) * 0.8) / 0.3
+      uv[i * 2 + 1] = (position.getY(i) + position.getZ(i) * 0.5) / 0.25
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    return geometry
   })

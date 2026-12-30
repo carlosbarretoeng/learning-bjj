@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
-import { FINGERS, KNUCKLES, beltGeometry, digitGeometry, footGeometry, jacketGeometry, SHOULDERS, collarGeometry, onJacket, palmGeometry, skinned, skirtGeometry } from './flesh'
+import { FINGERS, KNUCKLES, beltGeometry, digitGeometry, footGeometry, jacketGeometry, SHOULDERS, collarGeometry, sleeveGeometry, onJacket, palmGeometry, skinned, skirtGeometry } from './flesh'
 import type { Angles, End, Posed, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
@@ -58,8 +58,7 @@ function stitches(along: 'u' | 'v') {
 
 /** Radii from one joint to the next: loose sleeves and trousers, bare forearm ends and shins. */
 const LIMBS = {
-  sleeve: [0.046, 0.05, 0.06, 0.064, 0.063],
-  lowerSleeve: [0.063, 0.065, 0.062, 0.058, 0.055],
+  sleeve: [0.03, 0.038, 0.061, 0.064, 0.063],
   cuff: [0.067, 0.069, 0.066, 0.062, 0.059],
   knee: [0.077, 0.076, 0.069, 0.061, 0.055],
   kneeTop: [0.114, 0.113, 0.102, 0.089, 0.078],
@@ -126,54 +125,82 @@ function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profi
     const second = lower.length()
     upper.normalize()
     lower.normalize()
-    // Within this distance of the middle joint the path is a curve instead of a corner.
-    const round = Math.min(0.085, first * 0.4, second * 0.4)
-    const enter = 1 - round / first
-    const leave = 1 + round / second
-    const curve = new THREE.QuadraticBezierCurve3(b.clone().addScaledVector(upper, -round), b, b.clone().addScaledVector(lower, round))
-    const path = (t: number) => {
-      if (t > enter && t < leave) return curve.getPoint((t - enter) / (leave - enter))
-      return t <= 1 ? a.clone().addScaledVector(upper, t * first) : b.clone().addScaledVector(lower, (t - 1) * second)
-    }
-    // Inside a sharp bend the two halves would run through each other: they stop at the plane
-    // between them, which makes one crease.
-    const between = upper.clone().add(lower).normalize()
-    const crease = (point: THREE.Vector3, t: number) => {
-      const along = t <= 1 ? upper : lower
-      const past = point.clone().sub(b).dot(between)
-      if (t <= 1 ? past <= 0 : past >= 0) return
-      point.addScaledVector(along, -past / Math.max(along.dot(between), 0.3))
-    }
-    let previous = upper.clone()
     const side = new THREE.Vector3(0, 0, 1).cross(upper)
     if (side.lengthSq() < 0.01) side.set(1, 0, 0).cross(upper)
     side.normalize()
-    for (let i = 0; i < RINGS; i++) {
-      const t = THREE.MathUtils.lerp(...span, i / (RINGS - 1))
-      const centre = path(t)
-      const tangent = path(Math.min(t + 0.004, 2)).sub(path(Math.max(t - 0.004, 0))).normalize()
-      side.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(previous, tangent))
-      previous = tangent
-      const other = tangent.clone().cross(side)
-      const radius = t <= 1 ? radiusOf(profiles[0], t) : radiusOf(profiles[1], t - 1)
-      const bent = upper.angleTo(lower)
-      // Cloth gathers where the joint bends and, a little, along the whole limb.
-      const gather = Math.exp(-(((t - 1) / 0.28) ** 2))
+    const turn = new THREE.Quaternion().setFromUnitVectors(upper, lower)
+
+    // A tube bent around the middle joint would fold through itself. Instead each half is straight
+    // and, where it reaches that joint, closed by a dome of the same radius: the two domes make one
+    // ball, round at any angle.
+    const joint = radiusOf(profiles[0], 1)
+    const bends = span[0] < 1 && span[1] > 1
+    const ring = (i: number, centre: THREE.Vector3, axis: THREE.Vector3, across: THREE.Vector3, radius: number, lean: number, t: number) => {
+      const other = axis.clone().cross(across)
       for (let j = 0; j <= SIDES; j++) {
         const angle = (j / SIDES) * Math.PI * 2
-        const fold = 1 + creases * (0.03 * gather * Math.min(bent, 1) * Math.sin(t * 34 + Math.sin(angle * 2) * 1.7) + 0.022 * Math.sin(t * 13 + angle * 3))
-        const out = side.clone().multiplyScalar(Math.cos(angle)).addScaledVector(other, Math.sin(angle))
+        // Slack cloth along the limb, smoothed out where the halves meet.
+        const fold = 1 + creases * 0.022 * Math.sin(t * 13 + angle * 3) * (1 - Math.exp(-(((t - 1) / 0.28) ** 2)))
+        const out = across.clone().multiplyScalar(Math.cos(angle)).addScaledVector(other, Math.sin(angle))
         const n = i * (SIDES + 1) + j
-        normals.setXYZ(n, out.x, out.y, out.z)
+        const normal = out.clone().multiplyScalar(Math.cos(lean)).addScaledVector(axis, Math.sin(lean))
+        normals.setXYZ(n, normal.x, normal.y, normal.z)
         out.multiplyScalar(radius * fold).add(centre)
-        if (bent > 0.2) crease(out, t)
         positions.setXYZ(n, out.x, out.y, out.z)
       }
     }
+    const straight = (i: number, t: number) => {
+      const axis = t <= 1 ? upper : lower
+      const across = t <= 1 ? side : side.clone().applyQuaternion(turn)
+      const centre = t <= 1 ? a.clone().addScaledVector(upper, t * first) : b.clone().addScaledVector(lower, (t - 1) * second)
+      ring(i, centre, axis, across, t <= 1 ? radiusOf(profiles[0], t) : radiusOf(profiles[1], t - 1), 0, t)
+    }
+    // `lean` goes from the ball's equator (0) to a pole, forwards on the first half, back on the second.
+    const dome = (i: number, lean: number, axis: THREE.Vector3, across: THREE.Vector3) =>
+      ring(i, b.clone().addScaledVector(axis, joint * Math.sin(lean)), axis, across, joint * Math.cos(lean), lean, 1)
+
+    if (!bends) {
+      for (let i = 0; i < RINGS; i++) straight(i, THREE.MathUtils.lerp(...span, i / (RINGS - 1)))
+    } else {
+      const half = RINGS / 2
+      const domed = 8
+      const length = half - domed
+      for (let i = 0; i < length; i++) {
+        straight(i, THREE.MathUtils.lerp(span[0], 1, i / (length - 1)))
+        straight(half + domed + i, THREE.MathUtils.lerp(1, span[1], i / (length - 1)))
+      }
+      // The two poles are points, so the band joining one half to the other has no area.
+      for (let k = 0; k < domed; k++) {
+        const lean = ((k + 1) / domed) * (Math.PI / 2)
+        dome(length + k, lean, upper, side)
+        dome(half + domed - 1 - k, -lean, lower, side.clone().applyQuaternion(turn))
+      }
+    }
     positions.needsUpdate = true
-    // Folds only read if the normals follow them.
-    if (creases) geometry.computeVertexNormals()
-    else normals.needsUpdate = true
+    normals.needsUpdate = true
+  }
+}
+
+/** The cloth of one arm: picks the sleeve made for how bent it is and lays it over the joints. */
+function sleeve(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], material: THREE.Material) {
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material)
+  mesh.castShadow = mesh.receiveShadow = true
+  mesh.frustumCulled = false
+  scene.add(mesh)
+  return (solved: Joints) => {
+    const [a, b, c] = joints.map((name) => vec(solved, name))
+    const upper = b.clone().sub(a)
+    const lower = c.clone().sub(b)
+    const x = upper.clone().normalize()
+    const y = lower.clone().addScaledVector(x, -lower.dot(x))
+    // A straight arm has no bending side: any one will do.
+    if (y.lengthSq() < 1e-8) y.set(0, 0, 1).cross(x)
+    if (y.lengthSq() < 1e-8) y.set(0, 1, 0)
+    y.normalize()
+    const step = (value: number, size: number) => Math.round(value / size) * size
+    mesh.geometry = sleeveGeometry(step(upper.length(), 0.01), step(lower.length(), 0.01), step(THREE.MathUtils.radToDeg(upper.angleTo(lower)), 4))
+    mesh.position.copy(a)
+    mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, x.clone().cross(y)))
   }
 }
 
@@ -211,7 +238,7 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     const leg = [`${s}Hip`, `${s}Knee`, `${s}Ankle`] as const
     return [
       // The top of the sleeve is part of the jacket.
-      sweep(scene, arm, [LIMBS.sleeve, LIMBS.lowerSleeve], [0.4, 1.8], materials.gi, 1),
+      sleeve(scene, arm, materials.gi),
       sweep(scene, arm, [LIMBS.sleeve, LIMBS.cuff], [1.69, 1.81], materials.trim, 0),
       sweep(scene, arm, [LIMBS.sleeve, LIMBS.wrist], [1.76, 2], materials.skin, 0),
       sweep(scene, leg, [LIMBS.thigh, LIMBS.trouser], [0, 1.8], materials.gi, 1),
