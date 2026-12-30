@@ -8,6 +8,7 @@ interface Props {
   steps: { title: string }[]
   frames: { step: number; tween: boolean }[]
   onInsert: () => void
+  onInherit: () => void
   looping: boolean
   speed: number
   onSpeed: (speed: number) => void
@@ -65,6 +66,7 @@ export function EditorPanel(props: Props) {
           ))}
         </select>
       </label>
+      <button className="secondary" disabled={props.step === 0} onClick={props.onInherit}>{t('editor.inherit')}</button>
       <button disabled={props.step >= props.frames.length - 1} onClick={props.onLoop}>{t('editor.loop')}</button>
       <div className="row">
         <button className="secondary" disabled={props.step >= props.frames.length - 1} onClick={props.onInsert}>{t('editor.insert')}</button>

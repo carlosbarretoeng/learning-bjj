@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { drag, issues, loadFrames, adjust, rotate, formatFrames, validFrames, saveFrames, turn } from './editor'
-import { frameOf, stepOf, tweenFrame, length, sample, solve, sub, type Frame, type Vec } from './rig'
+import { frameOf, inherit, stepOf, length, sample, solve, sub, type Frame, type Vec } from './rig'
 import { upa as recorded } from './upa'
 
 // Times below count captioned steps.
@@ -83,9 +83,9 @@ describe('rotation rings', () => {
 })
 
 describe('in-between frames', () => {
-  const withTween = [upa[0], tweenFrame(upa, 0), ...upa.slice(1)]
-  it('starts from where the movement already was, and keeps the captions aligned', () => {
-    expect(length(sub(sample(withTween, 1).you.pelvis, sample(upa, 0.5).you.pelvis))).toBeLessThan(0.01)
+  const withTween = [upa[0], { ...inherit(upa[0]), tween: true }, ...upa.slice(1)]
+  it('starts as a copy of the previous pose, and keeps the captions aligned', () => {
+    expect(withTween[1].you).toEqual({ ...upa[0].you, arc: undefined })
     expect(stepOf(withTween, 1)).toBe(1)
     expect(frameOf(withTween, 1)).toBe(2)
   })

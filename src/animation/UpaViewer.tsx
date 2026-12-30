@@ -7,7 +7,7 @@ import { drag, issues, loadFrames, saveFrames, adjust, flipGrip, rotate, setFoot
 import { EditorPanel } from './EditorPanel'
 import { jointHandles } from './handles'
 import { mannequin } from './mannequin'
-import { flows, frameOf, sample, stepOf, tweenFrame, type Frame } from './rig'
+import { flows, frameOf, sample, inherit, stepOf, type Frame } from './rig'
 import { upa } from './upa'
 
 /** Time one segment takes: a step's time is shared by the frames that lead to it. */
@@ -262,9 +262,13 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
               const next = [...frames]
               // The new frame now holds the path, so the automatic hip arc goes.
               next[i] = { ...next[i], you: { ...next[i].you, arc: undefined }, opponent: { ...next[i].opponent, arc: undefined } }
-              next.splice(i + 1, 0, tweenFrame(frames, i))
+              next.splice(i + 1, 0, { ...inherit(frames[i]), tween: true })
               change(next)
               goTo(i + 1)
+            }}
+            onInherit={() => {
+              const i = Math.round(ui.time)
+              change(frames.map((f, index) => (index === i ? { ...f, ...inherit(frames[i - 1]) } : f)))
             }}
             onRemove={() => {
               const i = Math.round(ui.time)

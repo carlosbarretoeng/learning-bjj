@@ -257,37 +257,11 @@ export function sample(frames: Frame[], time: number) {
   return { you, opponent, angles: { you: angles('you'), opponent: angles('opponent') }, grips: { you: grips('you'), opponent: grips('opponent') } }
 }
 
-/** A new in-between frame, half way from frame `i` to the next, ready to be adjusted. */
-export function tweenFrame(frames: Frame[], i: number): Frame {
-  const solved = sample(frames, i + 0.5)
-  const pose = (who: Fighter): Pose => {
-    const a = frames[i][who]
-    const b = frames[i + 1][who]
-    const joints = solved[who]
-    const round = (v: Vec) => v.map((x) => Math.round(x * 1000) / 1000) as Vec
-    const bent = (root: Joint, middle: Joint, end: Joint) => round(sub(joints[middle], scale(add(joints[root], joints[end]), 0.5)))
-    // A hand keeps its grip only if it holds the same thing on both sides; otherwise it is in transit.
-    const hand = (side: Side) => (typeof a[`${side}Hand`] === 'string' && a[`${side}Hand`] === b[`${side}Hand`] ? a[`${side}Hand`] : round(joints[`${side}Wrist`]))
-    const next: Pose = {
-      pelvis: round(joints.pelvis),
-      spine: round(sub(joints.chest, joints.pelvis)),
-      front: round(turnTowards(a.front, b.front, 0.5)),
-      lHand: hand('l'),
-      rHand: hand('r'),
-      lFoot: round(joints.lAnkle),
-      rFoot: round(joints.rAnkle),
-      lElbow: bent('lShoulder', 'lElbow', 'lWrist'),
-      rElbow: bent('rShoulder', 'rElbow', 'rWrist'),
-      lKnee: bent('lHip', 'lKnee', 'lAnkle'),
-      rKnee: bent('rHip', 'rKnee', 'rAnkle'),
-    }
-    for (const key of ['lTwist', 'rTwist', 'lFlex', 'rFlex', 'lFootTwist', 'rFootTwist', 'lFootFlex', 'rFootFlex'] as const) {
-      const angle = ((a[key] ?? 0) + (b[key] ?? 0)) / 2
-      if (angle) next[key] = angle
-    }
-    if (a.lFlip) next.lFlip = true
-    if (a.rFlip) next.rFlip = true
-    return next
-  }
-  return { you: pose('you'), opponent: pose('opponent'), tween: true }
+/** A copy of a frame's poses, so that the next one can be adjusted from where the previous one is. */
+export function inherit(frame: Frame): Pick<Frame, Fighter> {
+  const { you, opponent } = structuredClone({ you: frame.you, opponent: frame.opponent })
+  // The hip arc belongs to the movement that left the original, not to the copy.
+  delete you.arc
+  delete opponent.arc
+  return { you, opponent }
 }
