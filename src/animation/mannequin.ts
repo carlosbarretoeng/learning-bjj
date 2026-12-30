@@ -191,7 +191,8 @@ export function mannequin(scene: THREE.Scene, look: Look) {
         const arm = held[0] as 'l' | 'r'
         const towards = held.endsWith('Wrist') ? `${arm}Elbow` : `${arm}Shoulder`
         const axis = vec(body, towards as Joint).sub(vec(body, held)).normalize()
-        return { axis, centre: vec(body, held).addScaledVector(axis, 0.04) }
+        // Higher up at the elbow, clear of the forearm folding there.
+        return { axis, centre: vec(body, held).addScaledVector(axis, held.endsWith('Wrist') ? 0.04 : 0.08) }
       }
 
       /**
@@ -209,24 +210,38 @@ export function mannequin(scene: THREE.Scene, look: Look) {
           return { position: wrist.clone(), turn: carried }
         }
         const then = limb(held, end.other)
-        // The hand carries on from the forearm, across the limb; the fingers do the wrapping.
-        const fingers = lower.clone().addScaledVector(then.axis, -lower.dot(then.axis)).normalize()
-        const away = fingers.clone().cross(then.axis).normalize()
-        // Either side of the limb would do; take the one that twists the forearm least.
+        /**
+         * The two ways of laying the hand on the limb: the forearm arrives along a tangent, from
+         * one side or the other, so it never has to pass through what it is holding.
+         */
+        const radius = radiusAt(held) + 0.016
+        const lay = (limbNow: ReturnType<typeof limb>, from: THREE.Vector3, side: number) => {
+          const out = from.clone().sub(limbNow.centre)
+          out.addScaledVector(limbNow.axis, -out.dot(limbNow.axis))
+          const distance = Math.max(out.length(), radius * 1.05)
+          out.normalize()
+          const across = limbNow.axis.clone().cross(out)
+          const angle = Math.acos(radius / distance)
+          const away = out.multiplyScalar(Math.cos(angle)).addScaledVector(across, side * Math.sin(angle))
+          const contact = limbNow.centre.clone().addScaledVector(away, radius)
+          const fingers = contact.clone().sub(from)
+          fingers.addScaledVector(limbNow.axis, -fingers.dot(limbNow.axis)).normalize()
+          return { away, fingers, position: contact.addScaledVector(fingers, -0.045) }
+        }
+        // Either side would do; take the one that twists the forearm least.
         // Untwisted, the thumb points the way the elbow folds (towards the shoulder).
         const thumbUp = vec(end.self, `${s}Shoulder`).sub(elbow)
         thumbUp.addScaledVector(lower, -thumbUp.dot(lower)).normalize()
-        const thumb = fingers.clone().cross(away).multiplyScalar(s === 'r' ? -1 : 1)
         const reach = reached.clone().sub(then.centre).normalize()
-        if (thumb.dot(thumbUp) + 0.4 * away.dot(reach) < 0) away.negate()
-        if (flip) away.negate()
+        const score = (side: number) => {
+          const { away, fingers } = lay(then, elbow, side)
+          const thumb = fingers.clone().cross(away).multiplyScalar(s === 'r' ? -1 : 1)
+          return thumb.dot(thumbUp) + 0.4 * away.dot(reach)
+        }
+        const side = (score(1) >= score(-1) ? 1 : -1) * (flip ? -1 : 1)
 
-        // Carry that choice along with the limb as it moves.
-        const now = limb(held, opponent)
-        const moved = carry(end.self, then.axis, now.axis)
-        fingers.applyQuaternion(moved)
-        away.applyQuaternion(moved)
-        hand.group.position.copy(now.centre).addScaledVector(away, radiusAt(held) + 0.016).addScaledVector(fingers, -0.045)
+        const { away, fingers, position } = lay(limb(held, opponent), at(`${s}Elbow`), side)
+        hand.group.position.copy(position)
         // Keep the wrist within a bend a real one can make.
         const arrival = hand.group.position.clone().sub(at(`${s}Elbow`)).normalize()
         const bend = arrival.angleTo(fingers)
