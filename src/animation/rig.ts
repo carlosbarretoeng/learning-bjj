@@ -14,6 +14,7 @@ export type Limb = 'Shoulder' | 'Elbow' | 'Wrist' | 'Hip' | 'Knee' | 'Ankle'
 export type Joint = 'pelvis' | 'chest' | 'head' | `${Side}${Limb}`
 export type Joints = Record<Joint, Vec>
 export type Grips = Partial<Record<Side, Joint>>
+export type GripChange = { from: Grips; to: Grips; t: number }
 
 /** A fixed point, or a joint of the opponent (a grip). */
 export type Target = Vec | Joint
@@ -127,12 +128,12 @@ export function sample(frames: Frame[], time: number) {
   const draft = solve(mix(loose(frames[i].you), loose(frames[i + 1].you), t))
   const opponent = solve(mix(frames[i].opponent, frames[i + 1].opponent, t, draft))
   const you = solve(mix(frames[i].you, frames[i + 1].you, t, opponent), opponent)
-  // Which joint each hand is holding, taken from the nearest step.
+  // What each hand holds at both ends of the step, so it can slide from one to the other.
   const held = (pose: Pose): Grips => ({
     l: typeof pose.lHand === 'string' ? pose.lHand : undefined,
     r: typeof pose.rHand === 'string' ? pose.rHand : undefined,
   })
-  const near = frames[t < 0.5 ? i : i + 1]
+  const grips = (who: keyof Frame) => ({ from: held(frames[i][who]), to: held(frames[i + 1][who]), t })
   const angles = (who: keyof Frame) => {
     const at = (key: `${End}${'Twist' | 'Flex'}`) => {
       const from = frames[i][who][key] ?? 0
@@ -142,5 +143,5 @@ export function sample(frames: Frame[], time: number) {
       (['l', 'r', 'lFoot', 'rFoot'] as const).map((end) => [end, { twist: at(`${end}Twist`), flex: at(`${end}Flex`) }]),
     ) as Angles
   }
-  return { you, opponent, angles: { you: angles('you'), opponent: angles('opponent') }, grips: { you: held(near.you), opponent: held(near.opponent) } }
+  return { you, opponent, angles: { you: angles('you'), opponent: angles('opponent') }, grips: { you: grips('you'), opponent: grips('opponent') } }
 }

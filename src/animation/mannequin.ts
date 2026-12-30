@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
-import type { Angles, Grips, Joint, Joints } from './rig'
+import type { Angles, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
   shirt: number
@@ -154,7 +154,7 @@ export function mannequin(scene: THREE.Scene, look: Look) {
 
   const extremities = (['l', 'r'] as const).map((s) => ({ s, hand: hand(), foot: foot(s === 'l' ? -1 : 1) }))
 
-  return (solved: Joints, opponent: Joints, grips: Grips, angles: Angles) => {
+  return (solved: Joints, opponent: Joints, grips: GripChange, angles: Angles) => {
     const joints = { ...solved }
     const at = (name: Joint) => vec(joints, name)
 
@@ -167,44 +167,53 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     for (const { s, hand } of extremities) {
       const wrist = at(`${s}Wrist`)
       const forearm = wrist.clone().sub(at(`${s}Elbow`)).normalize()
-      const held = grips[s]
-      if (held) {
-        // Hold the forearm just above the wrist, or the arm just above the elbow.
-        const arm = held[0] as 'l' | 'r'
-        const towards = held.endsWith('Wrist') ? `${arm}Elbow` : `${arm}Shoulder`
-        const axis = vec(opponent, towards as Joint).sub(vec(opponent, held)).normalize()
-        const centre = vec(opponent, held).addScaledVector(axis, 0.04)
-        // The hand carries on from the forearm, across the limb; the fingers do the wrapping.
-        const fingers = forearm.clone().addScaledVector(axis, -forearm.dot(axis)).normalize()
-        const away = fingers.clone().cross(axis).normalize()
-        // Either side of the limb would do; take the one that twists the forearm least.
-        // Untwisted, the thumb points the way the elbow folds (towards the shoulder).
-        const thumbUp = at(`${s}Shoulder`).sub(at(`${s}Elbow`))
-        thumbUp.addScaledVector(forearm, -thumbUp.dot(forearm)).normalize()
-        const thumb = fingers.clone().cross(away).multiplyScalar(s === 'r' ? -1 : 1)
-        const reach = wrist.clone().sub(centre).normalize()
-        if (thumb.dot(thumbUp) + 0.4 * away.dot(reach) < 0) away.negate()
-        const knuckles = centre.clone().addScaledVector(away, radiusAt(held) + 0.016)
-        hand.group.position.copy(knuckles).addScaledVector(fingers, -0.045)
-        // Keep the wrist within a bend a real one can make.
-        const arrival = hand.group.position.clone().sub(at(`${s}Elbow`)).normalize()
-        const bend = arrival.angleTo(fingers)
-        if (bend > WRIST_LIMIT) {
-          fingers.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(fingers, arrival).slerp(new THREE.Quaternion(), WRIST_LIMIT / bend))
+      /** Where the hand goes when it holds `held`, or when it is free. */
+      const place = (held: Joint | undefined) => {
+        if (!held) {
+          aim(hand.group, forearm, Math.abs(forearm.y) > 0.9 ? front : UP)
+          return { position: wrist.clone(), turn: hand.group.quaternion.clone() }
         }
-        aim(hand.group, fingers, away)
-        // The forearm is drawn to where the hand actually is.
-        joints[`${s}Wrist`] = hand.group.position.toArray()
-      } else {
-        aim(hand.group, forearm, Math.abs(forearm.y) > 0.9 ? front : UP)
-        hand.group.position.copy(wrist)
+      // Hold the forearm just above the wrist, or the arm just above the elbow.
+      const arm = held[0] as 'l' | 'r'
+      const towards = held.endsWith('Wrist') ? `${arm}Elbow` : `${arm}Shoulder`
+      const axis = vec(opponent, towards as Joint).sub(vec(opponent, held)).normalize()
+      const centre = vec(opponent, held).addScaledVector(axis, 0.04)
+      // The hand carries on from the forearm, across the limb; the fingers do the wrapping.
+      const fingers = forearm.clone().addScaledVector(axis, -forearm.dot(axis)).normalize()
+      const away = fingers.clone().cross(axis).normalize()
+      // Either side of the limb would do; take the one that twists the forearm least.
+      // Untwisted, the thumb points the way the elbow folds (towards the shoulder).
+      const thumbUp = at(`${s}Shoulder`).sub(at(`${s}Elbow`))
+      thumbUp.addScaledVector(forearm, -thumbUp.dot(forearm)).normalize()
+      const thumb = fingers.clone().cross(away).multiplyScalar(s === 'r' ? -1 : 1)
+      const reach = wrist.clone().sub(centre).normalize()
+      if (thumb.dot(thumbUp) + 0.4 * away.dot(reach) < 0) away.negate()
+      const knuckles = centre.clone().addScaledVector(away, radiusAt(held) + 0.016)
+      hand.group.position.copy(knuckles).addScaledVector(fingers, -0.045)
+      // Keep the wrist within a bend a real one can make.
+      const arrival = hand.group.position.clone().sub(at(`${s}Elbow`)).normalize()
+      const bend = arrival.angleTo(fingers)
+      if (bend > WRIST_LIMIT) {
+        fingers.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(fingers, arrival).slerp(new THREE.Quaternion(), WRIST_LIMIT / bend))
       }
+        aim(hand.group, fingers, away)
+        return { position: hand.group.position.clone(), turn: hand.group.quaternion.clone() }
+      }
+      const before = place(grips.from[s])
+      const after = place(grips.to[s])
+      hand.group.position.copy(before.position).lerp(after.position, grips.t)
+      hand.group.quaternion.copy(before.turn).slerp(after.turn, grips.t)
+      // The forearm is drawn to where the hand actually is.
+      joints[`${s}Wrist`] = hand.group.position.toArray()
+      const held = grips.t < 0.5 ? grips.from[s] : grips.to[s]
       // Adjustments from the pose editor; mirrored so the same button does the same on both hands.
       const mirror = s === 'l' ? -1 : 1
       hand.group.rotateY(mirror * THREE.MathUtils.degToRad(angles[s].twist))
       hand.group.rotateX(-THREE.MathUtils.degToRad(angles[s].flex))
       // Holding hands close around the limb; free hands stay relaxed.
-      const bends = held ? [0.75, 0.85, 0.7] : [0.2, 0.3, 0.25]
+      // How closed the hand is, easing between holding and free.
+      const closed = (grips.from[s] ? 1 - grips.t : 0) + (grips.to[s] ? grips.t : 0)
+      const bends = [0.2, 0.3, 0.25].map((open, i) => THREE.MathUtils.lerp(open, [0.75, 0.85, 0.7][i], closed))
       for (const finger of hand.fingers) finger.forEach((joint, i) => (joint.rotation.x = -bends[i]))
       // Which side the thumb is on depends only on which hand it is.
       const thumbSide = s === 'r' ? -1 : 1
