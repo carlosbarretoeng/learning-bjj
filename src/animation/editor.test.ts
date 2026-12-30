@@ -29,8 +29,8 @@ describe('turn', () => {
 })
 
 describe('issues', () => {
-  it('flags a leg folded the wrong way', () => {
-    const broken: Frame[] = upa.map((f) => ({ ...f, you: { ...f.you, lKnee: [0, -1, 0], pelvis: [0, 0.05, 0] } }))
+  it('flags a foot pushed through the mat', () => {
+    const broken: Frame[] = upa.map((f) => ({ ...f, you: { ...f.you, lFoot: [0.4, -0.2, -0.2] } }))
     expect(issues(broken, 0).some((i) => i.who === 'you' && i.problem === 'belowMat')).toBe(true)
   })
 })

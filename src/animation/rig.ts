@@ -45,6 +45,8 @@ export interface Pose {
   /** Put a gripping hand on the other side of the limb. */
   lFlip?: boolean
   rFlip?: boolean
+  /** How high the hips swing on the way to the next step, so bodies roll over each other. */
+  arc?: number
 }
 
 export type End = `${Side}${'' | 'Foot'}`
@@ -61,6 +63,26 @@ const cross = (a: Vec, b: Vec): Vec => [
 export const length = (a: Vec) => Math.hypot(...a)
 const unit = (a: Vec): Vec => scale(a, 1 / (length(a) || 1))
 export const lerp = (a: Vec, b: Vec, t: number): Vec => add(a, scale(sub(b, a), t))
+
+/** Rotates `v` by the shortest rotation that takes direction `from` onto `to`. */
+function swing(v: Vec, from: Vec, to: Vec): Vec {
+  const axis = cross(from, to)
+  const c = Math.max(dot(from, to), -0.99)
+  return add(add(scale(v, c), cross(axis, v)), scale(axis, dot(axis, v) / (1 + c)))
+}
+
+/** Interpolates along an arc, so directions turn instead of shrinking through the middle. */
+function turnTowards(a: Vec, b: Vec, t: number): Vec {
+  const from = unit(a)
+  const to = unit(b)
+  const angle = Math.acos(Math.min(1, Math.max(-1, dot(from, to))))
+  const size = length(a) + (length(b) - length(a)) * t
+  if (angle < 0.001) return scale(unit(lerp(from, to, t)), size)
+  let side = sub(to, scale(from, dot(from, to)))
+  // Opposite directions have no single arc: go over the top.
+  if (length(side) < 0.001) side = sub([0, 1, 0], scale(from, from[1]))
+  return scale(add(scale(from, Math.cos(angle * t)), scale(unit(side), Math.sin(angle * t))), size)
+}
 
 /** Two-bone inverse kinematics: returns the middle joint and the reachable end. */
 function bend(root: Vec, target: Vec, a: number, b: number, pole: Vec): [Vec, Vec] {
@@ -100,11 +122,26 @@ export interface Frame {
   opponent: Pose
 }
 
-const VECTORS = ['pelvis', 'spine', 'front', 'lFoot', 'rFoot', 'lElbow', 'rElbow', 'lKnee', 'rKnee'] as const
+const POINTS = ['pelvis', 'lFoot', 'rFoot'] as const
+const DIRECTIONS = ['spine', 'front', 'lElbow', 'rElbow', 'lKnee', 'rKnee'] as const
+const LIMBS = [
+  ['lElbow', 'lShoulder', 'lWrist'], ['rElbow', 'rShoulder', 'rWrist'],
+  ['lKnee', 'lHip', 'lAnkle'], ['rKnee', 'rHip', 'rAnkle'],
+] as const
+/** Steps the movement flows through without stopping: the roll is one motion. */
+export const FLOW: ReadonlySet<number> = new Set([4])
+/** A foot that changes place leaves the mat by this much on the way. */
+const LIFT = 0.07
 
 function mix(a: Pose, b: Pose, t: number, opponent?: Joints): Pose {
   const pose = { ...a }
-  for (const key of VECTORS) pose[key] = lerp(a[key], b[key], t)
+  for (const key of POINTS) pose[key] = lerp(a[key], b[key], t)
+  pose.pelvis = add(pose.pelvis, [0, Math.sin(Math.PI * t) * (a.arc ?? 0), 0])
+  for (const key of DIRECTIONS) pose[key] = turnTowards(a[key], b[key], t)
+  for (const key of ['lFoot', 'rFoot'] as const) {
+    const travel = length(sub(b[key], a[key]))
+    pose[key] = add(pose[key], [0, Math.sin(Math.PI * t) * LIFT * Math.min(travel * 4, 1), 0])
+  }
   for (const key of ['lHand', 'rHand'] as const) {
     const at = (from: Pose, target: Target): Vec => {
       if (typeof target !== 'string') return target
@@ -118,20 +155,51 @@ function mix(a: Pose, b: Pose, t: number, opponent?: Joints): Pose {
   return pose
 }
 
+/**
+ * Solves the pose between two steps. Elbows and knees swing from how they are bent at one end to
+ * how they are bent at the other, instead of chasing a point that the limb may pass through.
+ */
+function between(a: Pose, b: Pose, t: number, opponent?: Joints): Joints {
+  const pose = mix(a, b, t, opponent)
+  const ends = [solve(mix(a, b, 0, opponent), opponent), solve(mix(a, b, 1, opponent), opponent)]
+  const rough = solve(pose, opponent)
+  for (const [key, root, end] of LIMBS) {
+    const axis = unit(sub(rough[end], rough[root]))
+    const [from, to] = ends.map((joints) => {
+      const was = unit(sub(joints[end], joints[root]))
+      const middle = sub(joints[`${key}` as Joint], joints[root])
+      return swing(unit(sub(middle, scale(was, dot(middle, was)))), was, axis)
+    })
+    pose[key] = turnTowards(from, to, t)
+  }
+  // The mat is solid: an elbow or knee that would sink swivels up instead.
+  let joints = solve(pose, opponent)
+  for (const [key] of LIMBS) {
+    for (let n = 0; n < 12 && joints[key][1] < 0.025; n++) {
+      pose[key] = turnTowards(pose[key], [0, 1, 0], 0.15)
+      joints = solve(pose, opponent)
+    }
+  }
+  return joints
+}
+
 /** `time` runs from 0 to frames.length - 1, one unit per step. */
 export function sample(frames: Frame[], time: number) {
   const i = Math.min(Math.max(Math.floor(time), 0), frames.length - 2)
   const raw = Math.min(Math.max(time - i, 0), 1)
-  const t = raw * raw * (3 - 2 * raw)
+  // Ease in and out of each step, keeping speed through the ones that flow.
+  const enter = FLOW.has(i) ? 1 : 0
+  const leave = FLOW.has(i + 1) ? 1 : 0
+  const t = enter * raw * (1 - raw) ** 2 + raw * raw * (3 - 2 * raw) + leave * raw * raw * (raw - 1)
   // Grips read the other body, so solve once without their grips and then for real.
   const loose = (pose: Pose): Pose => ({
     ...pose,
     lHand: typeof pose.lHand === 'string' ? pose.pelvis : pose.lHand,
     rHand: typeof pose.rHand === 'string' ? pose.pelvis : pose.rHand,
   })
-  const draft = solve(mix(loose(frames[i].you), loose(frames[i + 1].you), t))
-  const opponent = solve(mix(frames[i].opponent, frames[i + 1].opponent, t, draft))
-  const you = solve(mix(frames[i].you, frames[i + 1].you, t, opponent), opponent)
+  const draft = between(loose(frames[i].you), loose(frames[i + 1].you), t)
+  const opponent = between(frames[i].opponent, frames[i + 1].opponent, t, draft)
+  const you = between(frames[i].you, frames[i + 1].you, t, opponent)
   // What each hand holds at both ends of the step, so it can slide from one to the other.
   const held = (pose: Pose): Grips => ({
     l: typeof pose.lHand === 'string' ? pose.lHand : undefined,

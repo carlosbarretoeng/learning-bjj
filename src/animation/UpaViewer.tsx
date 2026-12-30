@@ -7,7 +7,7 @@ import { drag, issues, loadFrames, saveFrames, adjust, flipGrip, rotate, setFoot
 import { EditorPanel } from './EditorPanel'
 import { jointHandles } from './handles'
 import { mannequin } from './mannequin'
-import { sample } from './rig'
+import { FLOW, sample } from './rig'
 import { upa } from './upa'
 
 const END = upa.length - 1
@@ -137,7 +137,7 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
         else {
           const next = Math.min(c.time + dt / STEP, Math.floor(c.time) + 1, END)
           if (c.time >= END) update({ time: 0, hold: HOLD })
-          else update({ time: next, hold: Number.isInteger(next) ? HOLD : 0 })
+          else update({ time: next, hold: Number.isInteger(next) && !FLOW.has(next) ? HOLD : 0 })
         }
       }
       if (shown !== c.time || live.current.dirty) {
