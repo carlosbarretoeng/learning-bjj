@@ -156,7 +156,7 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose()
-          object.material.dispose()
+          for (const material of [object.material].flat()) material.dispose()
         }
       })
       renderer.dispose()

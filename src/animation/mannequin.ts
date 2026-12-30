@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
-import { FINGERS, KNUCKLES, beltGeometry, digitGeometry, footGeometry, jacketGeometry, SHOULDERS, collarGeometry, neckline, onJacket, palmGeometry, skinned, skirtGeometry } from './flesh'
+import { FINGERS, KNUCKLES, beltGeometry, digitGeometry, footGeometry, jacketGeometry, SHOULDERS, collarGeometry, onJacket, palmGeometry, skinned, skirtGeometry } from './flesh'
 import type { Angles, End, Posed, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
@@ -58,7 +58,7 @@ function stitches(along: 'u' | 'v') {
 
 /** Radii from one joint to the next: loose sleeves and trousers, bare forearm ends and shins. */
 const LIMBS = {
-  sleeve: [0.056, 0.06, 0.064, 0.064, 0.063],
+  sleeve: [0.046, 0.05, 0.06, 0.064, 0.063],
   lowerSleeve: [0.063, 0.065, 0.062, 0.058, 0.055],
   cuff: [0.067, 0.069, 0.066, 0.062, 0.059],
   knee: [0.077, 0.076, 0.069, 0.061, 0.055],
@@ -135,6 +135,15 @@ function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profi
       if (t > enter && t < leave) return curve.getPoint((t - enter) / (leave - enter))
       return t <= 1 ? a.clone().addScaledVector(upper, t * first) : b.clone().addScaledVector(lower, (t - 1) * second)
     }
+    // Inside a sharp bend the two halves would run through each other: they stop at the plane
+    // between them, which makes one crease.
+    const between = upper.clone().add(lower).normalize()
+    const crease = (point: THREE.Vector3, t: number) => {
+      const along = t <= 1 ? upper : lower
+      const past = point.clone().sub(b).dot(between)
+      if (t <= 1 ? past <= 0 : past >= 0) return
+      point.addScaledVector(along, -past / Math.max(along.dot(between), 0.3))
+    }
     let previous = upper.clone()
     const side = new THREE.Vector3(0, 0, 1).cross(upper)
     if (side.lengthSq() < 0.01) side.set(1, 0, 0).cross(upper)
@@ -147,15 +156,17 @@ function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profi
       previous = tangent
       const other = tangent.clone().cross(side)
       const radius = t <= 1 ? radiusOf(profiles[0], t) : radiusOf(profiles[1], t - 1)
+      const bent = upper.angleTo(lower)
       // Cloth gathers where the joint bends and, a little, along the whole limb.
       const gather = Math.exp(-(((t - 1) / 0.28) ** 2))
       for (let j = 0; j <= SIDES; j++) {
         const angle = (j / SIDES) * Math.PI * 2
-        const fold = 1 + creases * (0.075 * gather * Math.sin(t * 34 + Math.sin(angle * 2) * 1.7) + 0.022 * Math.sin(t * 13 + angle * 3))
+        const fold = 1 + creases * (0.03 * gather * Math.min(bent, 1) * Math.sin(t * 34 + Math.sin(angle * 2) * 1.7) + 0.022 * Math.sin(t * 13 + angle * 3))
         const out = side.clone().multiplyScalar(Math.cos(angle)).addScaledVector(other, Math.sin(angle))
         const n = i * (SIDES + 1) + j
         normals.setXYZ(n, out.x, out.y, out.z)
         out.multiplyScalar(radius * fold).add(centre)
+        if (bent > 0.2) crease(out, t)
         positions.setXYZ(n, out.x, out.y, out.z)
       }
     }
@@ -200,7 +211,7 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     const leg = [`${s}Hip`, `${s}Knee`, `${s}Ankle`] as const
     return [
       // The top of the sleeve is part of the jacket.
-      sweep(scene, arm, [LIMBS.sleeve, LIMBS.lowerSleeve], [0.66, 1.8], materials.gi, 1),
+      sweep(scene, arm, [LIMBS.sleeve, LIMBS.lowerSleeve], [0.4, 1.8], materials.gi, 1),
       sweep(scene, arm, [LIMBS.sleeve, LIMBS.cuff], [1.69, 1.81], materials.trim, 0),
       sweep(scene, arm, [LIMBS.sleeve, LIMBS.wrist], [1.76, 2], materials.skin, 0),
       sweep(scene, leg, [LIMBS.thigh, LIMBS.trouser], [0, 1.8], materials.gi, 1),
@@ -225,14 +236,13 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     scene.add(bone)
     return bone
   })
-  const jacket = new THREE.SkinnedMesh(jacketGeometry(), materials.gi)
+  const jacket = new THREE.SkinnedMesh(jacketGeometry(), [materials.gi, materials.skin])
   jacket.castShadow = jacket.receiveShadow = true
   jacket.frustumCulled = false
   scene.add(jacket)
   scene.updateMatrixWorld(true)
   jacket.bind(new THREE.Skeleton([torso as unknown as THREE.Bone, ...armBones]))
-  // The undershirt showing in the V, then the two thick lapels closing over it.
-  mesh(neckline(0.556, 0.405, 0.1), materials.skin, torso)
+  // The thick collar around the neck, one front closing over the other.
   mesh(collarGeometry(0.05), materials.collar, torso)
   mesh(skirtGeometry(), materials.gi, torso)
   mesh(skirtGeometry(true), materials.trim, torso)

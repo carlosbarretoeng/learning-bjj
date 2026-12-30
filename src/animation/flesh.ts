@@ -258,6 +258,21 @@ const sleeves: Field[] = SHOULDERS.map(({ at, rest }) => {
  * Jacket, seat and the top of both sleeves in one surface. Each point follows the trunk, an upper
  * arm, or a bit of both, so the shoulder bends without a seam. Bones: trunk, left arm, right arm.
  */
+/** The front of the collar on the wearer's left, from the neck down to the other hip. */
+const LAPEL: [number, number][] = [[0.062, 0.52], [0.055, 0.48], [0.038, 0.43], [0.004, 0.37], [-0.05, 0.28], [-0.115, 0.13]]
+
+/** Whether a point of the jacket is bare skin: the V between the lapels, or inside the collar. */
+function bare(p: THREE.Vector3) {
+  const behind = p.y > 0.535 && (p.x / 0.05) ** 2 + ((p.z + 0.008) / 0.05) ** 2 < 1
+  if (behind) return true
+  if (p.z < 0 || p.y < LAPEL[3][1]) return false
+  const i = [2, 1, 0].find((i) => p.y <= LAPEL[i][1])
+  const half = i === undefined ? LAPEL[0][0] : THREE.MathUtils.mapLinear(p.y, LAPEL[i + 1][1], LAPEL[i][1], LAPEL[i + 1][0], LAPEL[i][0])
+  // Narrower at the very top, where the shoulder slopes away from the collar.
+  return Math.abs(p.x) < (p.y > 0.52 ? 0.045 : half)
+}
+
+/** Group 0 is cloth, group 1 the skin showing at the neck. */
 export const jacketGeometry = () =>
   once('jacket', () => {
     const geometry = surface(blend(0.05, [jacket, ...sleeves]), [-0.38, -0.16, -0.18], [0.38, 0.62, 0.25], 0.0076)
@@ -278,6 +293,19 @@ export const jacketGeometry = () =>
       index.set([0, arm + 1, 0, 0], i * 4)
       weight.set([1 - follows, follows, 0, 0], i * 4)
     }
+    const faces = geometry.getIndex()!
+    const cloth: number[] = []
+    const open: number[] = []
+    const centre = new THREE.Vector3()
+    for (let i = 0; i < faces.count; i += 3) {
+      const corners = [faces.getX(i), faces.getX(i + 1), faces.getX(i + 2)]
+      centre.set(0, 0, 0)
+      for (const corner of corners) centre.addScaledVector(p.fromBufferAttribute(position, corner), 1 / 3)
+      ;(bare(centre) ? open : cloth).push(...corners)
+    }
+    geometry.setIndex([...cloth, ...open])
+    geometry.addGroup(0, cloth.length, 0)
+    geometry.addGroup(cloth.length, open.length, 1)
     geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     geometry.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4))
     geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4))
@@ -340,14 +368,13 @@ function facing(p: THREE.Vector3) {
 }
 
 /**
- * The collar as one band: up from one hip, around behind the neck and down to the other, the two
- * fronts crossing low on the chest.
+ * The collar as one band: up from the right hip over the chest, around behind the neck and down the
+ * other side, where it goes under the first. Only one front shows below the crossing.
  */
 export const collarGeometry = (width: number) =>
   once('collar', () => {
-    const front: [number, number][] = [[0.062, 0.52], [0.055, 0.48], [0.038, 0.43], [0.004, 0.37], [-0.05, 0.28], [-0.115, 0.13]]
     const side = (mirror: number, lift: number) =>
-      front.map(([x, y]) => {
+      LAPEL.map(([x, y]) => {
         const at = onJacket(mirror * x, y)
         const normal = facing(at)
         return { at: at.addScaledVector(normal, lift - 0.006), normal }
@@ -357,7 +384,7 @@ export const collarGeometry = (width: number) =>
       const out = new THREE.Vector3(-Math.sin(angle), 0, Math.cos(angle))
       return { at: new THREE.Vector3(out.x * 0.064, 0.556 + 0.012 * (1 - Math.abs(turn)), out.z * 0.058 - 0.008), normal: out.clone().add(new THREE.Vector3(0, 0.7, 0)).normalize() }
     })
-    const path = [...side(1, 0.009).reverse(), ...neck, ...side(-1, 0.002)]
+    const path = [...side(1, 0.009).reverse(), ...neck, ...side(-1, 0.002).slice(0, 4)]
     const line = new THREE.CatmullRomCurve3(path.map((point) => point.at))
     const normals = new THREE.CatmullRomCurve3(path.map((point) => point.normal))
     const rows = Array.from({ length: 121 }, (_, i) => {
@@ -392,18 +419,6 @@ function sheet(rows: THREE.Vector3[][]) {
   geometry.computeVertexNormals()
   return geometry
 }
-
-/** The open V below the neck, between the lapels: from `top` down to where they cross. */
-export const neckline = (top: number, bottom: number, width: number) =>
-  once(`neckline${top}${bottom}`, () =>
-    sheet(
-      Array.from({ length: 13 }, (_, i) => {
-        const y = THREE.MathUtils.lerp(top, bottom, i / 12)
-        const half = (width / 2) * (1 - i / 12) + 0.002
-        return Array.from({ length: 7 }, (_, j) => onJacket(((j / 3 - 1) * half), y).add(new THREE.Vector3(0, 0, -0.003)))
-      }),
-    ),
-  )
 
 /** The jacket below the belt: loose, a little flared, and parted at the front. */
 export const skirtGeometry = (hem = false) =>
