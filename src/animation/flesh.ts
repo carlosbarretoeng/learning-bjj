@@ -194,3 +194,142 @@ export function skinned(geometry: THREE.BufferGeometry, material: THREE.Material
   parent.add(mesh)
   return { mesh, bind: () => mesh.bind(new THREE.Skeleton(joints as THREE.Bone[])) }
 }
+
+/** Half widths of the jacketed trunk at each height, from its hem to the base of the neck. */
+const TRUNK: [number, number][] = [
+  [-0.035, 0.128], [0.03, 0.15], [0.09, 0.128], [0.16, 0.118], [0.27, 0.132],
+  [0.39, 0.163], [0.48, 0.15], [0.54, 0.085], [0.565, 0.03],
+]
+const WIDE = 1.18
+const DEEP = 0.76
+
+/** The trunk as a stack of ellipses, rounded off at both ends. */
+const trunk: Field = (p) => {
+  const y = THREE.MathUtils.clamp(p.y, TRUNK[0][0], TRUNK[TRUNK.length - 1][0])
+  const i = Math.max(TRUNK.findIndex(([h]) => h >= y), 1)
+  const [y0, r0] = TRUNK[i - 1]
+  const [y1, r1] = TRUNK[i]
+  // A smooth curve through the profile: straight segments would show as bands of shade.
+  const slope = (k: number) => {
+    const before = TRUNK[Math.max(k - 1, 0)]
+    const after = TRUNK[Math.min(k + 1, TRUNK.length - 1)]
+    return (after[1] - before[1]) / (after[0] - before[0])
+  }
+  const span = y1 - y0
+  const t = (y - y0) / span
+  const radius = (2 * t ** 3 - 3 * t ** 2 + 1) * r0 + (t ** 3 - 2 * t ** 2 + t) * span * slope(i - 1) + (-2 * t ** 3 + 3 * t ** 2) * r1 + (t ** 3 - t ** 2) * span * slope(i)
+  const across = (Math.hypot(p.x / WIDE, p.z / DEEP) - radius) * DEEP
+  return Math.max(across, TRUNK[0][0] - p.y, p.y - TRUNK[TRUNK.length - 1][0])
+}
+
+const seat: Field = blend(0.035, [
+  bone([-0.062, -0.012, -0.012], [0.062, -0.012, -0.012], 0.094, 0.094, 0.95),
+  bone([-0.11, 0.002, 0], [0.11, 0.002, 0], 0.082, 0.082, 0.95),
+])
+
+/** Frame: x to the grappler's left, y up the spine, z forward, origin at the pelvis. */
+const body = blend(0.035, [
+  trunk,
+  seat,
+  // Across the shoulders, then up the slope to the neck.
+  bone([-0.168, 0.468, 0], [0.168, 0.468, 0], 0.064, 0.064, 0.95),
+  bone([-0.145, 0.488, -0.01], [-0.035, 0.54, -0.012], 0.046, 0.044),
+  bone([0.145, 0.488, -0.01], [0.035, 0.54, -0.012], 0.046, 0.044),
+])
+
+/** Cloth creasing where the jacket is gathered under the belt. */
+const jacket: Field = (p) => body(p) + 0.0022 * Math.sin(p.y * 150 + Math.sin(p.x * 34) * 2.2) * Math.exp(-(((p.y - 0.17) / 0.055) ** 2))
+
+export const jacketGeometry = () =>
+  once('jacket', () => {
+    const geometry = surface(jacket, [-0.27, -0.15, -0.17], [0.27, 0.6, 0.17], 0.0072)
+    // A slanted projection for the weave: it has no seam to show.
+    const position = geometry.getAttribute('position')
+    const uv = new Float32Array(position.count * 2)
+    for (let i = 0; i < position.count; i++) {
+      uv[i * 2] = (position.getX(i) + position.getZ(i) * 0.8) / 0.3
+      uv[i * 2 + 1] = (position.getY(i) + position.getZ(i) * 0.5) / 0.25
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    return geometry
+  })
+
+/** How far from `from`, going towards `towards`, the jacket ends: found walking in from outside. */
+function skin(from: THREE.Vector3, towards: THREE.Vector3) {
+  const p = new THREE.Vector3()
+  let outside = 0.34
+  while (outside > 0 && jacket(p.copy(from).addScaledVector(towards, outside)) > 0) outside -= 0.006
+  let inside = outside
+  outside += 0.006
+  for (let i = 0; i < 12; i++) {
+    const middle = (inside + outside) / 2
+    if (jacket(p.copy(from).addScaledVector(towards, middle)) > 0) outside = middle
+    else inside = middle
+  }
+  return outside
+}
+
+/** A point just off the chest (`face` 1) or back (-1) at height `y`, `x` to the side. */
+export function onJacket(x: number, y: number, face = 1) {
+  const from = new THREE.Vector3(x, y, 0)
+  const towards = new THREE.Vector3(0, 0, face)
+  return from.addScaledVector(towards, skin(from, towards) + 0.006)
+}
+
+/** A flat band lying on the jacket all the way round, between two heights. */
+export const beltGeometry = (low: number, high: number) =>
+  once(`belt${low}`, () => {
+    const around = 64
+    const positions: number[] = []
+    const index: number[] = []
+    for (let i = 0; i <= around; i++) {
+      const angle = (i / around) * Math.PI * 2
+      const towards = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle))
+      // Lip, face, face, lip: the edges tuck back into the cloth.
+      for (const [y, off] of [[low, -0.001], [low + 0.004, 0.009], [high - 0.004, 0.009], [high, -0.001]]) {
+        const radius = skin(new THREE.Vector3(0, y, 0), towards) + off
+        positions.push(towards.x * radius, y, towards.z * radius)
+      }
+      if (i < around) for (let j = 0; j < 3; j++) {
+        const a = i * 4 + j
+        index.push(a, a + 4, a + 1, a + 1, a + 4, a + 5)
+      }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(positions.filter((_, i) => i % 3 !== 2), 2))
+    geometry.setIndex(index)
+    geometry.computeVertexNormals()
+    return geometry
+  })
+
+/** A flat collar on the chest, following `path` (x, y) from the neck down, `width` across. */
+export const lapelGeometry = (path: [number, number][], width: number, lift: number) =>
+  once(`lapel${path.join()}${lift}`, () => {
+    const curve = new THREE.SplineCurve(path.map(([x, y]) => new THREE.Vector2(x, y)))
+    const steps = 40
+    const positions: number[] = []
+    const uv: number[] = []
+    const index: number[] = []
+    for (let i = 0; i <= steps; i++) {
+      const point = curve.getPoint(i / steps)
+      const tangent = curve.getTangent(i / steps)
+      const across = new THREE.Vector2(-tangent.y, tangent.x).multiplyScalar(width / 2)
+      // Edge, face, face, edge: it sinks into the cloth at both sides.
+      for (const [offset, out] of [[-1, -0.008], [-0.75, lift], [0.75, lift], [1, -0.008]]) {
+        const at = onJacket(point.x + across.x * offset, point.y + across.y * offset)
+        positions.push(at.x, at.y, at.z + out)
+        uv.push((offset * width) / 0.1, i / 8)
+      }
+      if (i < steps) for (let j = 0; j < 3; j++) {
+        const a = i * 4 + j
+        index.push(a, a + 4, a + 1, a + 1, a + 4, a + 5)
+      }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    geometry.setIndex(index)
+    geometry.computeVertexNormals()
+    return geometry
+  })

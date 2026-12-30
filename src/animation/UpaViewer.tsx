@@ -73,7 +73,7 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
 
 
     const moveYou = mannequin(scene, { gi: 0x2447c4, trim: 0x1b3698, belt: 0x17181c, skin: 0xc98f6b, hair: 0x1f1611 })
-    const moveOpponent = mannequin(scene, { gi: 0xe4e2da, trim: 0xcfccc2, belt: 0x17181c, skin: 0x9a684a, hair: 0x14100d })
+    const moveOpponent = mannequin(scene, { gi: 0xe4e2da, trim: 0xbab6aa, belt: 0x17181c, skin: 0x9a684a, hair: 0x14100d })
 
     const resize = new ResizeObserver(() => {
       const { clientWidth: w, clientHeight: h } = element

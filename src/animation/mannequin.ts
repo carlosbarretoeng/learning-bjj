@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
-import { FINGERS, KNUCKLES, digitGeometry, footGeometry, palmGeometry, skinned } from './flesh'
+import { FINGERS, KNUCKLES, beltGeometry, digitGeometry, footGeometry, jacketGeometry, lapelGeometry, onJacket, palmGeometry, skinned } from './flesh'
 import type { Angles, End, Posed, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
@@ -34,12 +34,6 @@ function weave() {
 }
 
 const UP = new THREE.Vector3(0, 1, 0)
-
-/** Muscular torso outline as [radius, height] from hips to neck: narrow waist, broad chest. */
-const TORSO: [number, number][] = [
-  [0.001, -0.09], [0.1, -0.065], [0.136, 0.02], [0.112, 0.15], [0.128, 0.27],
-  [0.162, 0.39], [0.152, 0.48], [0.09, 0.545], [0.001, 0.57],
-]
 
 /** Radii from one joint to the next: loose sleeves and trousers, bare forearm ends and shins. */
 const LIMBS = {
@@ -196,50 +190,20 @@ export function mannequin(scene: THREE.Scene, look: Look) {
   // Torso in its own frame: x to the grappler's left, y up the spine, z forward.
   const torso = new THREE.Group()
   scene.add(torso)
-  const outline = TORSO.map(([r, y]) => new THREE.Vector2(r, y))
-  const trunk = mesh(new THREE.LatheGeometry(outline, 32), materials.gi, torso)
-  trunk.scale.set(1.18, 1, 0.76)
-  ball(materials.gi, [0.158, 0.085, 0.103], torso).position.y = -0.03
+  mesh(jacketGeometry(), materials.gi, torso)
+  // The collar, from the sides of the neck down over the chest, one side closing over the other.
   for (const side of [-1, 1]) {
-    // Shoulder cap and the slope up to the neck.
-    ball(materials.gi, [0.066, 0.058, 0.064], torso).position.set(side * 0.166, 0.47, 0)
-    const trapezius = mesh(new THREE.CapsuleGeometry(0.048, 0.12, 6, 12), materials.gi, torso)
-    trapezius.position.set(side * 0.085, 0.505, -0.012)
-    trapezius.rotation.z = side * 1.2
+    const path: [number, number][] = [[0.05, 0.545], [0.068, 0.48], [0.054, 0.39], [0.028, 0.3], [-0.012, 0.21], [-0.055, 0.13]]
+    mesh(lapelGeometry(path.map(([x, y]) => [side * x, y]), 0.036, side === 1 ? 0.004 : -0.001), materials.trim, torso)
   }
 
-  /** A point just outside the jacket at height `y`, `x` to the side, in front (1) or behind (-1). */
-  const onChest = (x: number, y: number, face = 1) => {
-    let i = TORSO.findIndex(([, h]) => h > y)
-    i = THREE.MathUtils.clamp(i, 1, TORSO.length - 1)
-    const [r0, y0] = TORSO[i - 1]
-    const [r1, y1] = TORSO[i]
-    const r = THREE.MathUtils.lerp(r0, r1, (y - y0) / (y1 - y0))
-    const across = Math.min(Math.abs(x) / (r * 1.18), 0.98)
-    return new THREE.Vector3(x, y, face * (r * 0.76 * Math.sqrt(1 - across * across) + 0.006))
-  }
-  const band = (points: THREE.Vector3[], radius: number, material: THREE.Material) =>
-    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 32, radius, 8), material, torso)
-  // The collar: from behind the neck, down over the chest, one side closing over the other.
+  mesh(beltGeometry(0.078, 0.128), materials.belt, torso)
+  const knot = onJacket(0, 0.103)
+  mesh(new RoundedBoxGeometry(0.058, 0.044, 0.03, 2, 0.012), materials.belt, torso).position.set(0, 0.103, knot.z + 0.012)
   for (const side of [-1, 1]) {
-    const lift = side === 1 ? 0.006 : 0
-    const points = [[0.062, 0.535], [0.07, 0.47], [0.055, 0.39], [0.028, 0.3], [-0.012, 0.21], [-0.055, 0.13]]
-    band(points.map(([x, y]) => onChest(side * x, y).add(new THREE.Vector3(0, 0, lift))), 0.016, materials.trim)
-  }
-  band([new THREE.Vector3(-0.062, 0.535, 0.045), new THREE.Vector3(0, 0.555, -0.062), new THREE.Vector3(0.062, 0.535, 0.045)], 0.017, materials.trim)
-
-  // The jacket's skirt flares out below the belt.
-  const skirt = mesh(new THREE.CylinderGeometry(0.14, 0.162, 0.13, 32, 1, true), materials.gi, torso)
-  skirt.position.y = 0.04
-  skirt.scale.set(1.18, 1, 0.8)
-  const belt = mesh(new THREE.CylinderGeometry(0.143, 0.148, 0.052, 32, 1, true), materials.belt, torso)
-  belt.position.y = 0.105
-  belt.scale.set(1.19, 1, 0.82)
-  mesh(new RoundedBoxGeometry(0.06, 0.045, 0.035, 2, 0.012), materials.belt, torso).position.set(0, 0.105, 0.128)
-  for (const side of [-1, 1]) {
-    const tail = mesh(new RoundedBoxGeometry(0.036, 0.135, 0.012, 2, 0.005), materials.belt, torso)
-    tail.position.set(side * 0.03, 0.038, 0.142)
-    tail.rotation.z = side * 0.28
+    const tail = mesh(new RoundedBoxGeometry(0.034, 0.135, 0.011, 2, 0.005), materials.belt, torso)
+    tail.position.set(side * 0.032, 0.036, knot.z + 0.022)
+    tail.rotation.set(-0.12, 0, side * 0.3)
   }
 
   const neck = mesh(new THREE.CylinderGeometry(0.048, 0.06, 0.13, 20), materials.skin, torso)
