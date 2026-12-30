@@ -131,6 +131,9 @@
     "footDead": "Pé morto",
     "flip": "Virar a pegada",
     "arrows": "Mover (setas)",
-    "rings": "Girar (anéis)"
+    "rings": "Girar (anéis)",
+    "between": "↳ intermediária antes da {{step}}",
+    "insert": "+ Intermediária",
+    "remove": "Remover"
   }
 }

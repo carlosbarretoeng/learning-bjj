@@ -6,6 +6,9 @@ import type { End } from './rig'
 interface Props {
   step: number
   steps: { title: string }[]
+  frames: { step: number; tween: boolean }[]
+  onInsert: () => void
+  onRemove: () => void
   selected: Who
   issues: Issue[]
   canUndo: boolean
@@ -37,9 +40,17 @@ export function EditorPanel(props: Props) {
       <label>
         {t('editor.step')}
         <select value={props.step} onChange={(e) => props.onStep(Number(e.target.value))}>
-          {props.steps.map((s, i) => <option key={s.title} value={i}>{i + 1}. {s.title}</option>)}
+          {props.frames.map((f, i) => (
+            <option key={i} value={i}>
+              {f.tween ? t('editor.between', { step: f.step + 1 }) : `${f.step + 1}. ${props.steps[f.step].title}`}
+            </option>
+          ))}
         </select>
       </label>
+      <div className="row">
+        <button className="secondary" disabled={props.step >= props.frames.length - 1} onClick={props.onInsert}>{t('editor.insert')}</button>
+        <button className="secondary" disabled={!props.frames[props.step]?.tween} onClick={props.onRemove}>{t('editor.remove')}</button>
+      </div>
       <div className="row">
         {(['you', 'opponent'] as const).map((who) => (
           <button key={who} className={props.selected === who ? '' : 'secondary'} aria-pressed={props.selected === who} onClick={() => props.onSelect(who)}>{t(`upa.${who}`)}</button>

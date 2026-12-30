@@ -117,10 +117,26 @@ export function solve(pose: Pose, opponent?: Joints): Joints {
   return joints
 }
 
+export type Fighter = 'you' | 'opponent'
+
 export interface Frame {
   you: Pose
   opponent: Pose
+  /** An in-between pose that only guides the movement; it has no caption of its own. */
+  tween?: boolean
 }
+
+/** How many captioned steps come before this frame: its own step, or the one a tween leads to. */
+export const stepOf = (frames: Frame[], index: number) => frames.slice(0, index).filter((f) => !f.tween).length
+
+/** Where a captioned step sits in the list of frames. */
+export const frameOf = (frames: Frame[], step: number) => {
+  const index = frames.findIndex((f, i) => !f.tween && stepOf(frames, i) === step)
+  return index < 0 ? frames.length - 1 : index
+}
+
+/** Whether the movement passes through a frame without stopping. */
+export const flows = (frames: Frame[], index: number) => Boolean(frames[index]?.tween) || FLOW.has(stepOf(frames, index))
 
 const POINTS = ['pelvis', 'lFoot', 'rFoot'] as const
 const DIRECTIONS = ['spine', 'front', 'lElbow', 'rElbow', 'lKnee', 'rKnee'] as const
@@ -188,8 +204,8 @@ export function sample(frames: Frame[], time: number) {
   const i = Math.min(Math.max(Math.floor(time), 0), frames.length - 2)
   const raw = Math.min(Math.max(time - i, 0), 1)
   // Ease in and out of each step, keeping speed through the ones that flow.
-  const enter = FLOW.has(i) ? 1 : 0
-  const leave = FLOW.has(i + 1) ? 1 : 0
+  const enter = flows(frames, i) ? 1 : 0
+  const leave = flows(frames, i + 1) ? 1 : 0
   const t = enter * raw * (1 - raw) ** 2 + raw * raw * (3 - 2 * raw) + leave * raw * raw * (raw - 1)
   // Grips read the other body, so solve once without their grips and then for real.
   const loose = (pose: Pose): Pose => ({
@@ -206,13 +222,13 @@ export function sample(frames: Frame[], time: number) {
     r: typeof pose.rHand === 'string' ? pose.rHand : undefined,
   })
   const flips = (pose: Pose): Flips => ({ l: pose.lFlip, r: pose.rFlip })
-  const grips = (who: keyof Frame) => ({
+  const grips = (who: Fighter) => ({
     from: held(frames[i][who]),
     to: held(frames[i + 1][who]),
     t,
     flip: { from: flips(frames[i][who]), to: flips(frames[i + 1][who]) },
   })
-  const angles = (who: keyof Frame) => {
+  const angles = (who: Fighter) => {
     const at = (key: `${End}${'Twist' | 'Flex'}`) => {
       const from = frames[i][who][key] ?? 0
       return from + ((frames[i + 1][who][key] ?? 0) - from) * t
@@ -222,4 +238,39 @@ export function sample(frames: Frame[], time: number) {
     ) as Angles
   }
   return { you, opponent, angles: { you: angles('you'), opponent: angles('opponent') }, grips: { you: grips('you'), opponent: grips('opponent') } }
+}
+
+/** A new in-between frame, half way from frame `i` to the next, ready to be adjusted. */
+export function tweenFrame(frames: Frame[], i: number): Frame {
+  const solved = sample(frames, i + 0.5)
+  const pose = (who: Fighter): Pose => {
+    const a = frames[i][who]
+    const b = frames[i + 1][who]
+    const joints = solved[who]
+    const round = (v: Vec) => v.map((x) => Math.round(x * 1000) / 1000) as Vec
+    const bent = (root: Joint, middle: Joint, end: Joint) => round(sub(joints[middle], scale(add(joints[root], joints[end]), 0.5)))
+    // A hand keeps its grip only if it holds the same thing on both sides; otherwise it is in transit.
+    const hand = (side: Side) => (typeof a[`${side}Hand`] === 'string' && a[`${side}Hand`] === b[`${side}Hand`] ? a[`${side}Hand`] : round(joints[`${side}Wrist`]))
+    const next: Pose = {
+      pelvis: round(joints.pelvis),
+      spine: round(sub(joints.chest, joints.pelvis)),
+      front: round(turnTowards(a.front, b.front, 0.5)),
+      lHand: hand('l'),
+      rHand: hand('r'),
+      lFoot: round(joints.lAnkle),
+      rFoot: round(joints.rAnkle),
+      lElbow: bent('lShoulder', 'lElbow', 'lWrist'),
+      rElbow: bent('rShoulder', 'rElbow', 'rWrist'),
+      lKnee: bent('lHip', 'lKnee', 'lAnkle'),
+      rKnee: bent('rHip', 'rKnee', 'rAnkle'),
+    }
+    for (const key of ['lTwist', 'rTwist', 'lFlex', 'rFlex', 'lFootTwist', 'rFootTwist', 'lFootFlex', 'rFootFlex'] as const) {
+      const angle = ((a[key] ?? 0) + (b[key] ?? 0)) / 2
+      if (angle) next[key] = angle
+    }
+    if (a.lFlip) next.lFlip = true
+    if (a.rFlip) next.rFlip = true
+    return next
+  }
+  return { you: pose('you'), opponent: pose('opponent'), tween: true }
 }

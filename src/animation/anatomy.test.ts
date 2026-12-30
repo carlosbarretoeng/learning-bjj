@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { armAngles, armInTorso, footAxes, legAngles, LEG_LIMITS, LIMITS } from './anatomy'
 import { sample, sub } from './rig'
-import { upa } from './upa'
+import { upa as recorded } from './upa'
+
+// Times below count captioned steps.
+const upa = recorded.filter((f) => !f.tween)
 
 describe('feet', () => {
   it('point away from the hips while you bridge on your back', () => {

@@ -7,10 +7,14 @@ import { drag, issues, loadFrames, saveFrames, adjust, flipGrip, rotate, setFoot
 import { EditorPanel } from './EditorPanel'
 import { jointHandles } from './handles'
 import { mannequin } from './mannequin'
-import { FLOW, sample } from './rig'
+import { flows, frameOf, sample, stepOf, tweenFrame, type Frame } from './rig'
 import { upa } from './upa'
 
-const END = upa.length - 1
+/** Time one segment takes: a step's time is shared by the frames that lead to it. */
+function duration(frames: Frame[], time: number) {
+  const step = stepOf(frames, Math.min(Math.floor(time) + 1, frames.length - 1))
+  return STEP / Math.max(frameOf(frames, step) - frameOf(frames, step - 1), 1)
+}
 /** Seconds per step at normal speed, including a pause to read the caption. */
 const STEP = 1.6
 const HOLD = 0.35
@@ -135,9 +139,11 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
       if (c.playing) {
         if (c.hold > 0) c.hold -= dt
         else {
-          const next = Math.min(c.time + dt / STEP, Math.floor(c.time) + 1, END)
-          if (c.time >= END) update({ time: 0, hold: HOLD })
-          else update({ time: next, hold: Number.isInteger(next) && !FLOW.has(next) ? HOLD : 0 })
+          const { frames } = live.current
+          const end = frames.length - 1
+          const next = Math.min(c.time + dt / duration(frames, c.time), Math.floor(c.time) + 1, end)
+          if (c.time >= end) update({ time: 0, hold: HOLD })
+          else update({ time: next, hold: Number.isInteger(next) && !flows(frames, next) ? HOLD : 0 })
         }
       }
       if (shown !== c.time || live.current.dirty) {
@@ -173,7 +179,8 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
   }, [])
 
   // While moving towards a step, its caption is already on screen.
-  const step = Math.ceil(ui.time)
+  const step = stepOf(frames, Math.ceil(ui.time))
+  const end = frames.length - 1
   const captions = t('upa.steps', { returnObjects: true }) as { title: string; detail: string }[]
 
   // Keep the current step visible when the list is taller than the panel.
@@ -231,7 +238,22 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
         {editing ? (
           <EditorPanel
             step={Math.round(ui.time)}
+            frames={frames.map((f, i) => ({ step: stepOf(frames, i), tween: Boolean(f.tween) }))}
             steps={captions}
+            onInsert={() => {
+              const i = Math.round(ui.time)
+              const next = [...frames]
+              // The new frame now holds the path, so the automatic hip arc goes.
+              next[i] = { ...next[i], you: { ...next[i].you, arc: undefined }, opponent: { ...next[i].opponent, arc: undefined } }
+              next.splice(i + 1, 0, tweenFrame(frames, i))
+              change(next)
+              goTo(i + 1)
+            }}
+            onRemove={() => {
+              const i = Math.round(ui.time)
+              change(frames.filter((_, index) => index !== i))
+              goTo(i - 1)
+            }}
             selected={selected}
             issues={issues(frames, Math.round(ui.time))}
             canUndo={history.length > 0}
@@ -262,7 +284,7 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
         <ol className="steps">
           {captions.map((caption, index) => (
             <li key={caption.title}>
-              <button ref={index === step ? current : undefined} className="step" aria-current={index === step ? 'step' : undefined} onClick={() => goTo(index)}>
+              <button ref={index === step ? current : undefined} className="step" aria-current={index === step ? 'step' : undefined} onClick={() => goTo(frameOf(frames, index))}>
                 <strong>{index + 1}. {caption.title}</strong>
                 <span>{caption.detail}</span>
               </button>
@@ -270,11 +292,11 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
           ))}
         </ol>
         <div className="controls">
-          <input type="range" aria-label={t('upa.timeline')} min={0} max={END} step={0.01} value={ui.time} onChange={(e) => goTo(Number(e.target.value))} />
+          <input type="range" aria-label={t('upa.timeline')} min={0} max={end} step={0.01} value={ui.time} onChange={(e) => goTo(Number(e.target.value))} />
           <div className="row">
-            <button className="secondary" onClick={() => goTo(Math.max(Math.ceil(ui.time) - 1, 0))}>{t('upa.previous')}</button>
+            <button className="secondary" onClick={() => goTo(frameOf(frames, Math.max(stepOf(frames, Math.ceil(ui.time)) - 1, 0)))}>{t('upa.previous')}</button>
             <button onClick={() => update({ playing: !ui.playing })}>{t(ui.playing ? 'upa.pause' : 'upa.play')}</button>
-            <button className="secondary" onClick={() => goTo(Math.min(Math.floor(ui.time) + 1, END))}>{t('upa.next')}</button>
+            <button className="secondary" onClick={() => goTo(frameOf(frames, stepOf(frames, Math.floor(ui.time) + 1)))}>{t('upa.next')}</button>
           </div>
           <div className="row">
             {[0.25, 0.5, 1].map((speed) => (

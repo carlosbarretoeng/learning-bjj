@@ -1,8 +1,8 @@
 /** Pure logic behind the pose editor: dragging joints, warnings and saved poses. */
 import { armAngles, armInTorso, legAngles, LEG_LIMITS, LIMITS } from './anatomy'
-import { add, LENGTHS, length, sample, scale, sub, type End, type Frame, type Joint, type Joints, type Pose, type Side, type Vec } from './rig'
+import { add, LENGTHS, length, sample, scale, sub, type End, type Fighter, type Frame, type Joint, type Joints, type Pose, type Side, type Vec } from './rig'
 
-export type Who = keyof Frame
+export type Who = Fighter
 export const HANDLES = [
   'lShoulder', 'rShoulder', 'lWrist', 'rWrist', 'lElbow', 'rElbow', 'lAnkle', 'rAnkle', 'lKnee', 'rKnee', 'pelvis', 'chest',
 ] as const satisfies readonly Joint[]
@@ -149,18 +149,19 @@ const isPose = (p: unknown) =>
     return isVec(hand) || (HANDLES as readonly unknown[]).includes(hand)
   })
 
+/** `count` is the number of captioned steps; in-between frames may be added around them. */
 export const validFrames = (data: unknown, count: number): data is Frame[] =>
-  Array.isArray(data) && data.length === count && data.every((f) => isPose(f?.you) && isPose(f?.opponent))
+  Array.isArray(data) && data.filter((f) => !f?.tween).length === count && !data[0]?.tween && !data[data.length - 1]?.tween && data.every((f) => isPose(f?.you) && isPose(f?.opponent))
 
 /** Same layout as the checked-in file: one fighter per line, so diffs stay readable. */
 export const formatFrames = (frames: Frame[]) =>
-  `[\n${frames.map((f) => `  {"you":${JSON.stringify(f.you)},\n   "opponent":${JSON.stringify(f.opponent)}}`).join(',\n')}\n]\n`
+  `[\n${frames.map((f) => `  {${f.tween ? '"tween":true,\n   ' : ''}"you":${JSON.stringify(f.you)},\n   "opponent":${JSON.stringify(f.opponent)}}`).join(',\n')}\n]\n`
 
 /** Saved poses, or the built-in ones when there are none or they no longer fit. */
 export function loadFrames(fallback: Frame[], storage: Pick<Storage, 'getItem'> = localStorage): Frame[] {
   try {
     const data: unknown = JSON.parse(storage.getItem(KEY) ?? 'null')
-    return validFrames(data, fallback.length) ? data : fallback
+    return validFrames(data, fallback.filter((f) => !f.tween).length) ? data : fallback
   } catch {
     return fallback
   }

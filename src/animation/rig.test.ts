@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { LENGTHS, length, sample, sub } from './rig'
-import { upa } from './upa'
+import { upa as recorded } from './upa'
+
+// Times below count captioned steps.
+const upa = recorded.filter((f) => !f.tween)
 
 const BONES = [
   ['pelvis', 'chest', LENGTHS.spine],

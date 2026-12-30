@@ -26,8 +26,8 @@ function savePoses(): Plugin {
         }
         try {
           const data: unknown = JSON.parse(body)
-          const current = JSON.parse(await readFile(file, 'utf8')) as unknown[]
-          if (!validFrames(data, current.length)) return reply(400)
+          const current = JSON.parse(await readFile(file, 'utf8')) as { tween?: boolean }[]
+          if (!validFrames(data, current.filter((f) => !f.tween).length)) return reply(400)
           await writeFile(file, formatFrames(data))
           reply(204)
         } catch {

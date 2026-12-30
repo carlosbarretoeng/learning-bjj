@@ -203,6 +203,21 @@ export function mannequin(scene: THREE.Scene, look: Look) {
       const before = place(grips.from[s], grips.flip.from[s])
       const after = place(grips.to[s], grips.flip.to[s])
       hand.group.position.copy(before.position).lerp(after.position, grips.t)
+      // Changing grip, the hand goes around the arm it holds, never through it.
+      const target = grips.to[s] ?? grips.from[s]
+      if (target && grips.from[s] !== grips.to[s]) {
+        const clearance = 0.06 + 0.07 * Math.sin(Math.PI * grips.t)
+        const arm = target[0] as 'l' | 'r'
+        const line = new THREE.Line3()
+        for (const [a, b] of [[`${arm}Shoulder`, `${arm}Elbow`], [`${arm}Elbow`, `${arm}Wrist`]] as const) {
+          line.set(vec(opponent, a), vec(opponent, b))
+          const nearest = line.closestPointToPoint(hand.group.position, true, new THREE.Vector3())
+          const off = hand.group.position.clone().sub(nearest)
+          if (off.length() >= clearance) continue
+          if (off.lengthSq() < 1e-6) off.copy(UP)
+          hand.group.position.copy(nearest).addScaledVector(off.normalize(), clearance)
+        }
+      }
       hand.group.quaternion.copy(before.turn).slerp(after.turn, grips.t)
       // The forearm is drawn to where the hand actually is.
       joints[`${s}Wrist`] = hand.group.position.toArray()

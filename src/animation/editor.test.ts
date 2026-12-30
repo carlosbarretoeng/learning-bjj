@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { drag, issues, loadFrames, adjust, rotate, saveFrames, turn } from './editor'
-import { length, sample, solve, sub, type Frame, type Vec } from './rig'
-import { upa } from './upa'
+import { drag, issues, loadFrames, adjust, rotate, formatFrames, validFrames, saveFrames, turn } from './editor'
+import { frameOf, stepOf, tweenFrame, length, sample, solve, sub, type Frame, type Vec } from './rig'
+import { upa as recorded } from './upa'
+
+// Times below count captioned steps.
+const upa = recorded.filter((f) => !f.tween)
 
 const start = sample(upa, 0)
 
@@ -75,5 +78,19 @@ describe('rotation rings', () => {
     expect(rotate({ ...upa[1].you, lTwist: 0 }, 'lWrist', twist).lTwist).toBe(-30)
     expect(rotate({ ...upa[1].you, rTwist: 0 }, 'rWrist', twist).rTwist).toBe(30)
     expect(rotate({ ...upa[1].you, lFlex: 0 }, 'lWrist', [Math.sin(half), 0, 0, Math.cos(half)]).lFlex).toBe(-30)
+  })
+})
+
+describe('in-between frames', () => {
+  const withTween = [upa[0], tweenFrame(upa, 0), ...upa.slice(1)]
+  it('starts from where the movement already was, and keeps the captions aligned', () => {
+    expect(length(sub(sample(withTween, 1).you.pelvis, sample(upa, 0.5).you.pelvis))).toBeLessThan(0.01)
+    expect(stepOf(withTween, 1)).toBe(1)
+    expect(frameOf(withTween, 1)).toBe(2)
+  })
+
+  it('survives saving and loading', () => {
+    expect(validFrames(JSON.parse(formatFrames(withTween)), upa.length)).toBe(true)
+    expect(JSON.parse(formatFrames(withTween))[1].tween).toBe(true)
   })
 })
