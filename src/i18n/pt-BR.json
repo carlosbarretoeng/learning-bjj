@@ -134,6 +134,9 @@
     "rings": "Girar (anéis)",
     "between": "↳ intermediária antes da {{step}}",
     "insert": "+ Intermediária",
-    "remove": "Remover"
+    "remove": "Remover",
+    "loop": "▶ Ver até a próxima",
+    "stopLoop": "■ Parar e voltar a editar",
+    "looping": "Repetindo a passagem desta pose para a próxima. Arraste o fundo para girar a câmera."
   }
 }

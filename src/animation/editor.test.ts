@@ -60,7 +60,8 @@ describe('shoulders and wrists', () => {
     const bent = adjust(upa[0].you, 'l', 'flex', 500)
     expect(bent.lFlex).toBe(70)
     expect(adjust(bent, 'rFoot', 'flex', 500).rFootFlex).toBe(50)
-    expect(sample([{ ...upa[0], you: bent }, ...upa.slice(1)], 0.5).angles.you.l.flex).toBe(35)
+    const flat = { ...upa[1], you: { ...upa[1].you, lFlex: 0 } }
+    expect(sample([{ ...upa[0], you: bent }, flat], 0.5).angles.you.l.flex).toBe(35)
   })
 })
 

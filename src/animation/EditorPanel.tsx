@@ -8,6 +8,10 @@ interface Props {
   steps: { title: string }[]
   frames: { step: number; tween: boolean }[]
   onInsert: () => void
+  looping: boolean
+  speed: number
+  onSpeed: (speed: number) => void
+  onLoop: () => void
   onRemove: () => void
   selected: Who
   issues: Issue[]
@@ -33,6 +37,20 @@ export function EditorPanel(props: Props) {
   const { t } = useTranslation()
   const [end, setEnd] = useState<End>('l')
   const joint = end.endsWith('Foot') ? 'ankle' : 'wrist'
+  if (props.looping) {
+    return (
+      <>
+        <h2>{t('editor.title')}</h2>
+        <p className="hint">{t('editor.looping')}</p>
+        <div className="row">
+          {[0.25, 0.5, 1].map((speed) => (
+            <button key={speed} className={props.speed === speed ? '' : 'secondary'} aria-pressed={props.speed === speed} onClick={() => props.onSpeed(speed)}>{speed.toLocaleString('pt-BR')}×</button>
+          ))}
+        </div>
+        <button onClick={props.onLoop}>{t('editor.stopLoop')}</button>
+      </>
+    )
+  }
   return (
     <>
       <h2>{t('editor.title')}</h2>
@@ -47,6 +65,7 @@ export function EditorPanel(props: Props) {
           ))}
         </select>
       </label>
+      <button disabled={props.step >= props.frames.length - 1} onClick={props.onLoop}>{t('editor.loop')}</button>
       <div className="row">
         <button className="secondary" disabled={props.step >= props.frames.length - 1} onClick={props.onInsert}>{t('editor.insert')}</button>
         <button className="secondary" disabled={!props.frames[props.step]?.tween} onClick={props.onRemove}>{t('editor.remove')}</button>

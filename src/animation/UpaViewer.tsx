@@ -22,8 +22,8 @@ const HOLD = 0.35
 export default function UpaViewer({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
   const host = useRef<HTMLDivElement>(null)
-  const clock = useRef({ time: 0, playing: true, speed: 0.5, hold: HOLD })
-  const [ui, setUi] = useState({ time: 0, playing: true, speed: 0.5 })
+  const clock = useRef<{ time: number; playing: boolean; speed: number; hold: number; loop: number | null }>({ time: 0, playing: true, speed: 0.5, hold: HOLD, loop: null })
+  const [ui, setUi] = useState<{ time: number; playing: boolean; speed: number; loop: number | null }>({ time: 0, playing: true, speed: 0.5, loop: null })
   const [failed, setFailed] = useState(false)
   const current = useRef<HTMLButtonElement>(null)
   const [frames, setFrames] = useState(() => loadFrames(upa))
@@ -41,8 +41,8 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
 
   const update = (patch: Partial<typeof clock.current>) => {
     Object.assign(clock.current, patch)
-    const { time, playing, speed } = clock.current
-    setUi({ time, playing, speed })
+    const { time, playing, speed, loop } = clock.current
+    setUi({ time, playing, speed, loop })
   }
 
   useEffect(() => {
@@ -136,7 +136,15 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
       const dt = Math.min((now - last) / 1000, 0.1) * clock.current.speed
       last = now
       const c = clock.current
-      if (c.playing) {
+      if (c.loop !== null) {
+        // The editor's preview: from one frame to the next, over and over, resting at both ends.
+        if (c.hold > 0) c.hold -= dt
+        else if (c.time >= c.loop + 1) update({ time: c.loop, hold: HOLD })
+        else {
+          const next = Math.min(c.time + dt / duration(live.current.frames, c.time), c.loop + 1)
+          update({ time: next, hold: next === c.loop + 1 ? HOLD : 0 })
+        }
+      } else if (c.playing) {
         if (c.hold > 0) c.hold -= dt
         else {
           const { frames } = live.current
@@ -155,7 +163,7 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
           opponent: moveOpponent(opponent, you, grips.opponent, angles.opponent),
         }
         handles.setRotating(live.current.rotating)
-        handles.update({ you, opponent }, live.current.editing, turns)
+        handles.update({ you, opponent }, live.current.editing && c.loop === null, turns)
       }
       controls.update()
       renderer.render(scene, camera)
@@ -237,7 +245,16 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
       <aside className="panel">
         {editing ? (
           <EditorPanel
-            step={Math.round(ui.time)}
+            step={ui.loop ?? Math.round(ui.time)}
+            looping={ui.loop !== null}
+            speed={ui.speed}
+            onSpeed={(speed) => update({ speed })}
+            onLoop={() => {
+              const { loop, time } = clock.current
+              // Stopping goes back to the frame that was being edited.
+              if (loop !== null) update({ loop: null, time: loop, hold: 0 })
+              else update({ loop: Math.round(time), time: Math.round(time), playing: false, hold: HOLD })
+            }}
             frames={frames.map((f, i) => ({ step: stepOf(frames, i), tween: Boolean(f.tween) }))}
             steps={captions}
             onInsert={() => {
@@ -274,7 +291,10 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
             }}
             onReset={() => window.confirm(t('editor.confirmReset')) && change(upa)}
             onExport={download}
-            onDone={() => setEditing(false)}
+            onDone={() => {
+              update({ loop: null })
+              setEditing(false)
+            }}
           />
         ) : (
           <>
