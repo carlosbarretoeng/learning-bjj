@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { footAxes } from './anatomy'
-import { FINGERS, KNUCKLES, beltGeometry, digitGeometry, footGeometry, jacketGeometry, lapelGeometry, neckline, onJacket, palmGeometry, skinned, skirtGeometry } from './flesh'
+import { FINGERS, KNUCKLES, beltGeometry, digitGeometry, footGeometry, jacketGeometry, SHOULDERS, collarGeometry, neckline, onJacket, palmGeometry, skinned, skirtGeometry } from './flesh'
 import type { Angles, End, Posed, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
@@ -58,15 +58,15 @@ function stitches(along: 'u' | 'v') {
 
 /** Radii from one joint to the next: loose sleeves and trousers, bare forearm ends and shins. */
 const LIMBS = {
-  sleeve: [0.056, 0.066, 0.063, 0.06, 0.057],
-  lowerSleeve: [0.057, 0.058, 0.055, 0.052, 0.048],
-  cuff: [0.061, 0.062, 0.059, 0.056, 0.052],
-  knee: [0.066, 0.065, 0.059, 0.05, 0.044],
-  kneeTop: [0.102, 0.102, 0.092, 0.079, 0.067],
+  sleeve: [0.056, 0.06, 0.064, 0.064, 0.063],
+  lowerSleeve: [0.063, 0.065, 0.062, 0.058, 0.055],
+  cuff: [0.067, 0.069, 0.066, 0.062, 0.059],
+  knee: [0.077, 0.076, 0.069, 0.061, 0.055],
+  kneeTop: [0.114, 0.113, 0.102, 0.089, 0.078],
   wrist: [0.04, 0.046, 0.04, 0.031, 0.025],
-  thigh: [0.1, 0.1, 0.089, 0.075, 0.063],
-  trouser: [0.063, 0.062, 0.056, 0.049, 0.043],
-  hem: [0.066, 0.065, 0.059, 0.052, 0.046],
+  thigh: [0.11, 0.11, 0.099, 0.086, 0.075],
+  trouser: [0.074, 0.073, 0.066, 0.058, 0.052],
+  hem: [0.077, 0.076, 0.07, 0.062, 0.056],
   ankle: [0.049, 0.062, 0.05, 0.036, 0.029],
 }
 /** Thickness of the limb being held, by the joint the grip is aimed at. */
@@ -96,8 +96,7 @@ const SIDES = 24
  * Part of an arm or leg as one continuous surface that bends smoothly at the middle joint.
  * `span` runs from 0 at the root, through 1 at the middle joint, to 2 at the end.
  */
-function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profiles: [number[], number[]], span: [number, number], /** The arm is set into the jacket: its sleeve starts a little towards this joint. */
-material: THREE.Material, creases: number, inward?: Joint) {
+function sweep(scene: THREE.Scene, joints: readonly [Joint, Joint, Joint], profiles: [number[], number[]], span: [number, number], material: THREE.Material, creases: number) {
   const geometry = new THREE.BufferGeometry()
   const positions = new THREE.BufferAttribute(new Float32Array(RINGS * (SIDES + 1) * 3), 3)
   const normals = new THREE.BufferAttribute(new Float32Array(RINGS * (SIDES + 1) * 3), 3)
@@ -121,7 +120,6 @@ material: THREE.Material, creases: number, inward?: Joint) {
 
   return (solved: Joints) => {
     const [a, b, c] = joints.map((name) => vec(solved, name))
-    if (inward) a.addScaledVector(vec(solved, inward).sub(a).normalize(), 0.045)
     const upper = b.clone().sub(a)
     const lower = c.clone().sub(b)
     const first = upper.length()
@@ -201,7 +199,8 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     const arm = [`${s}Shoulder`, `${s}Elbow`, `${s}Wrist`] as const
     const leg = [`${s}Hip`, `${s}Knee`, `${s}Ankle`] as const
     return [
-      sweep(scene, arm, [LIMBS.sleeve, LIMBS.lowerSleeve], [0, 1.8], materials.gi, 1, `${s === 'l' ? 'r' : 'l'}Shoulder`),
+      // The top of the sleeve is part of the jacket.
+      sweep(scene, arm, [LIMBS.sleeve, LIMBS.lowerSleeve], [0.66, 1.8], materials.gi, 1),
       sweep(scene, arm, [LIMBS.sleeve, LIMBS.cuff], [1.69, 1.81], materials.trim, 0),
       sweep(scene, arm, [LIMBS.sleeve, LIMBS.wrist], [1.76, 2], materials.skin, 0),
       sweep(scene, leg, [LIMBS.thigh, LIMBS.trouser], [0, 1.8], materials.gi, 1),
@@ -213,19 +212,28 @@ export function mannequin(scene: THREE.Scene, look: Look) {
   })
   // Rounds off where each limb leaves the trunk.
   const roots = (['l', 'r'] as const).flatMap((s) => [
-    { joint: `${s}Hip` as const, part: ball(materials.gi, [0.098, 0.098, 0.098]) },
+    { joint: `${s}Hip` as const, part: ball(materials.gi, [0.107, 0.107, 0.107]) },
   ])
 
   // Torso in its own frame: x to the grappler's left, y up the spine, z forward.
   const torso = new THREE.Group()
   scene.add(torso)
-  mesh(jacketGeometry(), materials.gi, torso)
+  // The jacket is skinned to the trunk and both upper arms, all still at rest when it is bound.
+  const armBones = SHOULDERS.map(({ at }) => {
+    const bone = new THREE.Bone()
+    bone.position.copy(at)
+    scene.add(bone)
+    return bone
+  })
+  const jacket = new THREE.SkinnedMesh(jacketGeometry(), materials.gi)
+  jacket.castShadow = jacket.receiveShadow = true
+  jacket.frustumCulled = false
+  scene.add(jacket)
+  scene.updateMatrixWorld(true)
+  jacket.bind(new THREE.Skeleton([torso as unknown as THREE.Bone, ...armBones]))
   // The undershirt showing in the V, then the two thick lapels closing over it.
-  mesh(neckline(0.548, 0.41, 0.07), materials.skin, torso)
-  for (const side of [-1, 1]) {
-    const path: [number, number][] = [[0.046, 0.552], [0.058, 0.5], [0.04, 0.43], [0.004, 0.37], [-0.055, 0.27], [-0.115, 0.13]]
-    mesh(lapelGeometry(path.map(([x, y]) => [side * x, y]), 0.056, side === 1 ? 0.012 : 0.004), materials.collar, torso)
-  }
+  mesh(neckline(0.556, 0.405, 0.1), materials.skin, torso)
+  mesh(collarGeometry(0.05), materials.collar, torso)
   mesh(skirtGeometry(), materials.gi, torso)
   mesh(skirtGeometry(true), materials.trim, torso)
 
@@ -437,6 +445,13 @@ export function mannequin(scene: THREE.Scene, look: Look) {
       hand.thumb[1].quaternion.copy(first.invert().multiply(new THREE.Quaternion().setFromUnitVectors(UP, tip.normalize())))
     }
 
+    armBones.forEach((bone, i) => {
+      const s = i ? 'r' : 'l'
+      const rest = SHOULDERS[i].rest.clone().applyQuaternion(torso.quaternion)
+      const now = at(`${s}Elbow`).sub(at(`${s}Shoulder`)).normalize()
+      bone.position.copy(at(`${s}Shoulder`))
+      bone.quaternion.setFromUnitVectors(rest, now).multiply(torso.quaternion)
+    })
     for (const limb of limbs) limb(joints)
     for (const { joint, part } of roots) part.position.copy(at(joint))
 

@@ -197,8 +197,8 @@ export function skinned(geometry: THREE.BufferGeometry, material: THREE.Material
 
 /** Half widths of the jacketed trunk at each height, from its hem to the base of the neck. */
 const TRUNK: [number, number][] = [
-  [-0.035, 0.132], [0.03, 0.153], [0.09, 0.14], [0.16, 0.142], [0.27, 0.148],
-  [0.39, 0.162], [0.48, 0.148], [0.54, 0.085], [0.565, 0.03],
+  [-0.035, 0.14], [0.03, 0.163], [0.09, 0.15], [0.16, 0.157], [0.27, 0.16],
+  [0.39, 0.168], [0.48, 0.148], [0.54, 0.085], [0.565, 0.03],
 ]
 const WIDE = 1.18
 const DEEP = 0.76
@@ -241,17 +241,46 @@ const body = blend(0.035, [
 /** Cloth creasing where the jacket is gathered under the belt. */
 const jacket: Field = (p) => body(p) + 0.0036 * Math.sin(p.y * 120 + Math.sin(p.x * 34) * 2.2) * Math.exp(-(((p.y - 0.19) / 0.08) ** 2))
 
+/** Where the shoulders are on the trunk, and the direction the sleeves are cut in. */
+export const SHOULDERS = [1, -1].map((side) => ({
+  at: new THREE.Vector3(side * 0.19, 0.5, 0),
+  // Forward, out and down: close to where the arms spend most of the movement.
+  rest: new THREE.Vector3(side * 0.38, -0.7, 0.6).normalize(),
+}))
+
+const sleeves: Field[] = SHOULDERS.map(({ at, rest }) => {
+  const start: [number, number, number] = [at.x * 0.82, at.y - 0.035, 0]
+  const end = at.clone().addScaledVector(rest, 0.25).toArray()
+  return bone(start, end, 0.07, 0.056)
+})
+
+/**
+ * Jacket, seat and the top of both sleeves in one surface. Each point follows the trunk, an upper
+ * arm, or a bit of both, so the shoulder bends without a seam. Bones: trunk, left arm, right arm.
+ */
 export const jacketGeometry = () =>
   once('jacket', () => {
-    const geometry = surface(jacket, [-0.27, -0.15, -0.17], [0.27, 0.6, 0.17], 0.0072)
-    // A slanted projection for the weave: it has no seam to show.
+    const geometry = surface(blend(0.05, [jacket, ...sleeves]), [-0.38, -0.16, -0.18], [0.38, 0.62, 0.25], 0.0076)
     const position = geometry.getAttribute('position')
     const uv = new Float32Array(position.count * 2)
+    const index = new Uint16Array(position.count * 4)
+    const weight = new Float32Array(position.count * 4)
+    const p = new THREE.Vector3()
     for (let i = 0; i < position.count; i++) {
-      uv[i * 2] = (position.getX(i) + position.getZ(i) * 0.8) / 0.3
-      uv[i * 2 + 1] = (position.getY(i) + position.getZ(i) * 0.5) / 0.25
+      p.fromBufferAttribute(position, i)
+      // A slanted projection for the weave: it has no seam to show.
+      uv[i * 2] = (p.x + p.z * 0.8) / 0.3
+      uv[i * 2 + 1] = (p.y + p.z * 0.5) / 0.25
+      const arm = p.x > 0 ? 0 : 1
+      const { at, rest } = SHOULDERS[arm]
+      const along = p.clone().sub(at).dot(rest)
+      const follows = THREE.MathUtils.smoothstep(jacket(p) - sleeves[arm](p), -0.045, 0.035) * THREE.MathUtils.smoothstep(along, -0.05, 0.07)
+      index.set([0, arm + 1, 0, 0], i * 4)
+      weight.set([1 - follows, follows, 0, 0], i * 4)
     }
     geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    geometry.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4))
+    geometry.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4))
     return geometry
   })
 
@@ -304,35 +333,44 @@ export const beltGeometry = (low: number, high: number) =>
     return geometry
   })
 
-/** A flat collar on the chest, following `path` (x, y) from the neck down, `width` across. */
-export const lapelGeometry = (path: [number, number][], width: number, lift: number) =>
-  once(`lapel${path.join()}${lift}`, () => {
-    const curve = new THREE.SplineCurve(path.map(([x, y]) => new THREE.Vector2(x, y)))
-    const steps = 40
-    const positions: number[] = []
-    const uv: number[] = []
-    const index: number[] = []
-    for (let i = 0; i <= steps; i++) {
-      const point = curve.getPoint(i / steps)
-      const tangent = curve.getTangent(i / steps)
-      const across = new THREE.Vector2(-tangent.y, tangent.x).multiplyScalar(width / 2)
+/** Which way the jacket's surface faces at a point near it. */
+function facing(p: THREE.Vector3) {
+  const d = (dx: number, dy: number, dz: number) => jacket(new THREE.Vector3(p.x + dx, p.y + dy, p.z + dz))
+  return new THREE.Vector3(d(0.004, 0, 0) - d(-0.004, 0, 0), d(0, 0.004, 0) - d(0, -0.004, 0), d(0, 0, 0.004) - d(0, 0, -0.004)).normalize()
+}
+
+/**
+ * The collar as one band: up from one hip, around behind the neck and down to the other, the two
+ * fronts crossing low on the chest.
+ */
+export const collarGeometry = (width: number) =>
+  once('collar', () => {
+    const front: [number, number][] = [[0.062, 0.52], [0.055, 0.48], [0.038, 0.43], [0.004, 0.37], [-0.05, 0.28], [-0.115, 0.13]]
+    const side = (mirror: number, lift: number) =>
+      front.map(([x, y]) => {
+        const at = onJacket(mirror * x, y)
+        const normal = facing(at)
+        return { at: at.addScaledVector(normal, lift - 0.006), normal }
+      })
+    const neck = [0.8, 0.45, 0, -0.45, -0.8].map((turn) => {
+      const angle = Math.PI + turn * Math.PI * 0.72
+      const out = new THREE.Vector3(-Math.sin(angle), 0, Math.cos(angle))
+      return { at: new THREE.Vector3(out.x * 0.064, 0.556 + 0.012 * (1 - Math.abs(turn)), out.z * 0.058 - 0.008), normal: out.clone().add(new THREE.Vector3(0, 0.7, 0)).normalize() }
+    })
+    const path = [...side(1, 0.009).reverse(), ...neck, ...side(-1, 0.002)]
+    const line = new THREE.CatmullRomCurve3(path.map((point) => point.at))
+    const normals = new THREE.CatmullRomCurve3(path.map((point) => point.normal))
+    const rows = Array.from({ length: 121 }, (_, i) => {
+      const t = i / 120
+      const at = line.getPoint(t)
+      const normal = normals.getPoint(t).normalize()
+      const across = normal.clone().cross(line.getTangent(t)).normalize()
       // Edge, face, face, edge: it sinks into the cloth at both sides.
-      for (const [offset, out] of [[-1, -0.008], [-0.75, lift], [0.75, lift], [1, -0.008]]) {
-        const at = onJacket(point.x + across.x * offset, point.y + across.y * offset)
-        positions.push(at.x, at.y, at.z + out)
-        uv.push((offset * width) / 0.1, i / 8)
-      }
-      if (i < steps) for (let j = 0; j < 3; j++) {
-        const a = i * 4 + j
-        index.push(a, a + 4, a + 1, a + 1, a + 4, a + 5)
-      }
-    }
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
-    geometry.setIndex(index)
-    geometry.computeVertexNormals()
-    return geometry
+      return [[-1, -0.007], [-0.72, 0.008], [0.72, 0.008], [1, -0.007]].map(([offset, out]) =>
+        at.clone().addScaledVector(across, (offset * width) / 2).addScaledVector(normal, out),
+      )
+    })
+    return sheet(rows)
   })
 
 /** A sheet lying on the jacket: `rows` of points, each the same length, joined into strips. */
