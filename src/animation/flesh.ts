@@ -333,3 +333,56 @@ export const lapelGeometry = (path: [number, number][], width: number, lift: num
     geometry.computeVertexNormals()
     return geometry
   })
+
+/** A sheet lying on the jacket: `rows` of points, each the same length, joined into strips. */
+function sheet(rows: THREE.Vector3[][]) {
+  const across = rows[0].length
+  const positions = rows.flatMap((row) => row.flatMap((p) => [p.x, p.y, p.z]))
+  const uv = rows.flatMap((row, i) => row.flatMap((_, j) => [j / (across - 1), i / 6]))
+  const index: number[] = []
+  for (let i = 0; i < rows.length - 1; i++) {
+    for (let j = 0; j < across - 1; j++) {
+      const a = i * across + j
+      index.push(a, a + across, a + 1, a + 1, a + across, a + across + 1)
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geometry.setIndex(index)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/** The open V below the neck, between the lapels: from `top` down to where they cross. */
+export const neckline = (top: number, bottom: number, width: number) =>
+  once(`neckline${top}${bottom}`, () =>
+    sheet(
+      Array.from({ length: 13 }, (_, i) => {
+        const y = THREE.MathUtils.lerp(top, bottom, i / 12)
+        const half = (width / 2) * (1 - i / 12) + 0.002
+        return Array.from({ length: 7 }, (_, j) => onJacket(((j / 3 - 1) * half), y).add(new THREE.Vector3(0, 0, -0.003)))
+      }),
+    ),
+  )
+
+/** The jacket below the belt: loose, a little flared, and parted at the front. */
+export const skirtGeometry = (hem = false) =>
+  once(`skirt${hem}`, () => {
+    const around = 56
+    const opening = 0.16
+    const heights = hem ? [-0.006, -0.024] : [0.095, 0.05, 0.012, -0.022]
+    // The hem is a stitched strip just outside the cloth it finishes.
+    const flare = hem ? [0.0195, 0.022] : [0.002, 0.009, 0.015, 0.019]
+    const rows = Array.from({ length: around + 1 }, (_, i) => {
+      // One front corner laps over the other.
+      const angle = opening - 0.3 + (i / around) * (Math.PI * 2 - opening + 0.3 - opening + 0.3)
+      const towards = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle))
+      const lap = i > around - 6 ? 0.006 : 0
+      return heights.map((y, k) => {
+        const radius = skin(new THREE.Vector3(0, y, 0), towards) + flare[k] + lap
+        return new THREE.Vector3(towards.x * radius, y, towards.z * radius)
+      })
+    })
+    return sheet(rows)
+  })
