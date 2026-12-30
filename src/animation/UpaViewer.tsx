@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import * as THREE from 'three'
-import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { drag, issues, loadFrames, saveFrames, adjust, flipGrip, rotate, setFoot, turn, type Who } from './editor'
 import { EditorPanel } from './EditorPanel'
 import { jointHandles } from './handles'
+import { dojo } from './dojo'
 import { mannequin } from './mannequin'
 import { flows, frameOf, sample, inherit, stepOf, type Frame } from './rig'
 import { upa } from './upa'
@@ -56,33 +56,12 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.shadowMap.enabled = true
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.1
     element.appendChild(renderer.domElement)
 
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(0x05070b)
-    scene.fog = new THREE.Fog(0x05070b, 3.5, 8)
-    scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1a2030, 1.9))
-    const sun = new THREE.DirectionalLight(0xffffff, 2)
-    sun.position.set(1, 3, 2)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(1024, 1024)
-    sun.shadow.normalBias = 0.008
-    Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2 })
-    // Cool lights from behind outline the bodies against the dark studio.
-    for (const x of [-3, 3]) {
-      const rim = new THREE.DirectionalLight(0x33c8ff, 2.6)
-      rim.position.set(x, 1.2, -2)
-      scene.add(rim)
-    }
-    // Glossy floor: a mirror seen through a dark, mostly opaque sheet.
-    const mirror = new Reflector(new THREE.PlaneGeometry(20, 20), { textureWidth: 512, textureHeight: 512 })
-    mirror.rotation.x = -Math.PI / 2
-    mirror.position.y = 0.012
-    const gloss = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshStandardMaterial({ color: 0x07090e, roughness: 1, transparent: true, opacity: 0.82 }))
-    gloss.rotation.x = -Math.PI / 2
-    gloss.position.y = 0.017
-    gloss.receiveShadow = true
-    scene.add(sun, mirror, gloss)
+    dojo(scene)
 
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 30)
     camera.position.set(1.05, 1.3, 1.55)
@@ -93,8 +72,8 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
     controls.maxDistance = 6
 
 
-    const moveYou = mannequin(scene, { shirt: 0x2b3fe0, shorts: 0x15171c, skin: 0xe8eaee })
-    const moveOpponent = mannequin(scene, { shirt: 0x858b95, shorts: 0x15171c, skin: 0x3b404a })
+    const moveYou = mannequin(scene, { gi: 0x2447c4, trim: 0x1b3698, belt: 0x17181c, skin: 0xc98f6b, hair: 0x1f1611 })
+    const moveOpponent = mannequin(scene, { gi: 0xe4e2da, trim: 0xcfccc2, belt: 0x17181c, skin: 0x9a684a, hair: 0x14100d })
 
     const resize = new ResizeObserver(() => {
       const { clientWidth: w, clientHeight: h } = element
@@ -180,7 +159,6 @@ export default function UpaViewer({ onClose }: { onClose: () => void }) {
           object.material.dispose()
         }
       })
-      mirror.dispose()
       renderer.dispose()
       renderer.domElement.remove()
     }

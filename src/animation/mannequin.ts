@@ -4,9 +4,32 @@ import { footAxes } from './anatomy'
 import type { Angles, End, Posed, GripChange, Joint, Joints } from './rig'
 
 export interface Look {
-  shirt: number
-  shorts: number
+  /** The kimono, and the slightly different shade of its collar and cuffs. */
+  gi: number
+  trim: number
+  belt: number
   skin: number
+  hair: number
+}
+
+/** A woven cloth pattern, shared by every kimono, used as surface relief. */
+function weave() {
+  const size = 64
+  const data = new Uint8Array(size * size * 4)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const grain = (Math.floor(x / 4) + Math.floor(y / 4)) % 2 ? x % 4 : y % 4
+      data.fill(90 + grain * 50, (y * size + x) * 4, (y * size + x) * 4 + 4)
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size)
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.magFilter = THREE.LinearFilter
+  texture.minFilter = THREE.LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.repeat.set(5, 5)
+  texture.needsUpdate = true
+  return texture
 }
 
 const UP = new THREE.Vector3(0, 1, 0)
@@ -17,15 +40,19 @@ const TORSO: [number, number][] = [
   [0.162, 0.39], [0.152, 0.48], [0.09, 0.545], [0.001, 0.57],
 ]
 
-/** Limb radii from one joint to the next, giving each muscle its bulge. */
-const MUSCLES = {
-  upperArm: [0.058, 0.064, 0.06, 0.05, 0.041],
-  forearm: [0.04, 0.05, 0.043, 0.032, 0.025],
-  thigh: [0.092, 0.097, 0.084, 0.067, 0.05],
-  shin: [0.049, 0.064, 0.052, 0.035, 0.029],
+/** Radii from one joint to the next: loose sleeves and trousers, bare forearm ends and shins. */
+const LIMBS = {
+  sleeve: [0.068, 0.066, 0.061, 0.057, 0.052],
+  lowerSleeve: [0.052, 0.052, 0.048, 0.043, 0.039],
+  cuff: [0.055, 0.055, 0.051, 0.046, 0.042],
+  wrist: [0.04, 0.046, 0.04, 0.031, 0.025],
+  thigh: [0.1, 0.1, 0.089, 0.075, 0.063],
+  trouser: [0.063, 0.062, 0.056, 0.049, 0.043],
+  hem: [0.066, 0.065, 0.059, 0.052, 0.046],
+  ankle: [0.049, 0.062, 0.05, 0.036, 0.029],
 }
 /** Thickness of the limb being held, by the joint the grip is aimed at. */
-const radiusAt = (joint: Joint) => (joint.endsWith('Wrist') ? 0.03 : 0.048)
+const radiusAt = (joint: Joint) => (joint.endsWith('Wrist') ? 0.036 : 0.054)
 
 /** Largest angle between forearm and hand. */
 const WRIST_LIMIT = Math.PI / 4
@@ -39,8 +66,16 @@ function aim(object: THREE.Object3D, y: THREE.Vector3, z: THREE.Vector3) {
 
 /** Builds one grappler and returns the function that moves it to a pose. */
 export function mannequin(scene: THREE.Scene, look: Look) {
-  const paint = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.48, metalness: 0.08, side: THREE.DoubleSide })
-  const materials = { shirt: paint(look.shirt), shorts: paint(look.shorts), skin: paint(look.skin) }
+  const cloth = weave()
+  const paint = (color: number, roughness: number, bumpMap: THREE.Texture | null = null) =>
+    new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, bumpMap, bumpScale: 1.2, side: THREE.DoubleSide })
+  const materials = {
+    gi: paint(look.gi, 0.86, cloth),
+    trim: paint(look.trim, 0.8, cloth),
+    belt: paint(look.belt, 0.75, cloth),
+    skin: paint(look.skin, 0.62),
+    hair: paint(look.hair, 0.9),
+  }
   const sphere = new THREE.SphereGeometry(1, 24, 18)
 
   const mesh = (geometry: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D = scene) => {
@@ -68,37 +103,76 @@ export function mannequin(scene: THREE.Scene, look: Look) {
     return { from, to, span, tube: mesh(new THREE.LatheGeometry(outline, 24), material), cap: ball(material, [r, r, r]) }
   }
 
-  // Short sleeves would hide the grips, so: long rash guard, shorts above the knee.
   const segments = (['l', 'r'] as const).flatMap((s) => [
-    segment(`${s}Shoulder`, `${s}Elbow`, MUSCLES.upperArm, materials.shirt),
-    segment(`${s}Elbow`, `${s}Wrist`, MUSCLES.forearm, materials.shirt),
-    segment(`${s}Hip`, `${s}Knee`, MUSCLES.thigh, materials.shorts, [0, 0.75]),
-    segment(`${s}Hip`, `${s}Knee`, MUSCLES.thigh, materials.skin, [0.72, 1]),
-    segment(`${s}Knee`, `${s}Ankle`, MUSCLES.shin, materials.skin),
+    segment(`${s}Shoulder`, `${s}Elbow`, LIMBS.sleeve, materials.gi),
+    segment(`${s}Elbow`, `${s}Wrist`, LIMBS.lowerSleeve, materials.gi, [0, 0.84]),
+    segment(`${s}Elbow`, `${s}Wrist`, LIMBS.cuff, materials.trim, [0.74, 0.85]),
+    segment(`${s}Elbow`, `${s}Wrist`, LIMBS.wrist, materials.skin, [0.82, 1]),
+    segment(`${s}Hip`, `${s}Knee`, LIMBS.thigh, materials.gi),
+    segment(`${s}Knee`, `${s}Ankle`, LIMBS.trouser, materials.gi, [0, 0.8]),
+    segment(`${s}Knee`, `${s}Ankle`, LIMBS.hem, materials.trim, [0.73, 0.81]),
+    segment(`${s}Knee`, `${s}Ankle`, LIMBS.ankle, materials.skin, [0.78, 1]),
   ])
 
   // Torso in its own frame: x to the grappler's left, y up the spine, z forward.
   const torso = new THREE.Group()
   scene.add(torso)
-  const trunk = mesh(new THREE.LatheGeometry(TORSO.map(([r, y]) => new THREE.Vector2(r, y)), 32), materials.shirt, torso)
-  trunk.scale.set(1.14, 1, 0.72)
-  const waist = mesh(new THREE.CylinderGeometry(0.128, 0.14, 0.13, 32, 1, true), materials.shorts, torso)
-  waist.position.y = 0.025
-  waist.scale.set(1.16, 1, 0.76)
-  ball(materials.shorts, [0.152, 0.075, 0.098], torso).position.y = -0.035
+  const outline = TORSO.map(([r, y]) => new THREE.Vector2(r, y))
+  const trunk = mesh(new THREE.LatheGeometry(outline, 32), materials.gi, torso)
+  trunk.scale.set(1.18, 1, 0.76)
+  ball(materials.gi, [0.158, 0.085, 0.103], torso).position.y = -0.03
   for (const side of [-1, 1]) {
     // Shoulder cap and the slope up to the neck.
-    ball(materials.shirt, [0.068, 0.062, 0.062], torso).position.set(side * 0.172, 0.478, 0)
-    const trapezius = mesh(new THREE.CapsuleGeometry(0.046, 0.12, 6, 12), materials.shirt, torso)
-    trapezius.position.set(side * 0.085, 0.51, -0.012)
+    ball(materials.gi, [0.066, 0.058, 0.064], torso).position.set(side * 0.166, 0.47, 0)
+    const trapezius = mesh(new THREE.CapsuleGeometry(0.048, 0.12, 6, 12), materials.gi, torso)
+    trapezius.position.set(side * 0.085, 0.505, -0.012)
     trapezius.rotation.z = side * 1.2
   }
 
-  const neck = mesh(new THREE.CylinderGeometry(0.05, 0.064, 0.13, 20), materials.skin, torso)
+  /** A point just outside the jacket at height `y`, `x` to the side, in front (1) or behind (-1). */
+  const onChest = (x: number, y: number, face = 1) => {
+    let i = TORSO.findIndex(([, h]) => h > y)
+    i = THREE.MathUtils.clamp(i, 1, TORSO.length - 1)
+    const [r0, y0] = TORSO[i - 1]
+    const [r1, y1] = TORSO[i]
+    const r = THREE.MathUtils.lerp(r0, r1, (y - y0) / (y1 - y0))
+    const across = Math.min(Math.abs(x) / (r * 1.18), 0.98)
+    return new THREE.Vector3(x, y, face * (r * 0.76 * Math.sqrt(1 - across * across) + 0.006))
+  }
+  const band = (points: THREE.Vector3[], radius: number, material: THREE.Material) =>
+    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 32, radius, 8), material, torso)
+  // The collar: from behind the neck, down over the chest, one side closing over the other.
+  for (const side of [-1, 1]) {
+    const lift = side === 1 ? 0.006 : 0
+    const points = [[0.062, 0.535], [0.07, 0.47], [0.055, 0.39], [0.028, 0.3], [-0.012, 0.21], [-0.055, 0.13]]
+    band(points.map(([x, y]) => onChest(side * x, y).add(new THREE.Vector3(0, 0, lift))), 0.016, materials.trim)
+  }
+  band([new THREE.Vector3(-0.062, 0.535, 0.045), new THREE.Vector3(0, 0.555, -0.062), new THREE.Vector3(0.062, 0.535, 0.045)], 0.017, materials.trim)
+
+  // The jacket's skirt flares out below the belt.
+  const skirt = mesh(new THREE.CylinderGeometry(0.14, 0.162, 0.13, 32, 1, true), materials.gi, torso)
+  skirt.position.y = 0.04
+  skirt.scale.set(1.18, 1, 0.8)
+  const belt = mesh(new THREE.CylinderGeometry(0.143, 0.148, 0.052, 32, 1, true), materials.belt, torso)
+  belt.position.y = 0.105
+  belt.scale.set(1.19, 1, 0.82)
+  mesh(new RoundedBoxGeometry(0.06, 0.045, 0.035, 2, 0.012), materials.belt, torso).position.set(0, 0.105, 0.128)
+  for (const side of [-1, 1]) {
+    const tail = mesh(new RoundedBoxGeometry(0.036, 0.135, 0.012, 2, 0.005), materials.belt, torso)
+    tail.position.set(side * 0.03, 0.038, 0.142)
+    tail.rotation.z = side * 0.28
+  }
+
+  const neck = mesh(new THREE.CylinderGeometry(0.048, 0.06, 0.13, 20), materials.skin, torso)
   neck.position.y = 0.57
-  // A smooth, faceless head, slightly narrower at the chin.
+  // A smooth, faceless head, slightly narrower at the chin, with short hair.
   ball(materials.skin, [0.086, 0.108, 0.098], torso).position.y = 0.69
   ball(materials.skin, [0.062, 0.062, 0.072], torso).position.set(0, 0.645, 0.022)
+  const hair = mesh(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), materials.hair, torso)
+  hair.scale.set(0.091, 0.113, 0.104)
+  hair.position.set(0, 0.695, -0.004)
+  hair.rotation.x = -0.55
+  for (const side of [-1, 1]) ball(materials.skin, [0.014, 0.026, 0.018], torso).position.set(side * 0.086, 0.682, 0)
 
   const capsule = (radius: number, size: number, material: THREE.Material, parent: THREE.Object3D) =>
     mesh(new THREE.CapsuleGeometry(radius, size, 4, 10), material, parent)

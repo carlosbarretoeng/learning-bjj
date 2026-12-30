@@ -6,7 +6,7 @@ import { upa } from './upa'
 
 it('never snaps a hand from one orientation to another between frames', () => {
   const scene = new THREE.Scene()
-  const look = { shirt: 1, shorts: 2, skin: 3 }
+  const look = { gi: 1, trim: 2, belt: 3, skin: 4, hair: 5 }
   const movers = { you: mannequin(scene, look), opponent: mannequin(scene, look) }
   const last: Record<string, THREE.Quaternion> = {}
   let worst = { degrees: 0, where: '' }
